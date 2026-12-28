@@ -1,0 +1,11 @@
+# Deploys from GitHub only see committed files. A `vercel deploy` from this
+# folder uploads the working tree as it is, so keep local-only files out.
+BUILD_GUIDE.md
+.env*
+!.env.example
+.data/
+.stellar/
+.soroban/
+target/
+node_modules/
+.next/
