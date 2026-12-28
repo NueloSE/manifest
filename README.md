@@ -2,6 +2,8 @@
 
 An open Travel Rule kit for Stellar. Manifest lets an exchange check, in one signature, that a customer controls a self-hosted wallet. It also lets two exchanges pass the required sender and receiver details to each other while only a salted hash goes on-chain.
 
+**Live site:** https://manifest-seven-zeta.vercel.app (the wallet signing test is at [/spike](https://manifest-seven-zeta.vercel.app/spike))
+
 > **Status: early work for Stellar Hacks: Full Orbit.** Working today: the TypeScript library's two ownership checks (SEP-53 signed messages and Soroban authorization entries, in both the classic and the Protocol 30 format), a wallet signing test page, and the first version of the registry contract. The registry's full interface and the guided demo come next.
 
 ## Repo layout
