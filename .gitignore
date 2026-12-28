@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build output
+target/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: never commit real env files, testnet keys included
+.env*
+!.env.example
+*.pem
+
+# Local data and Stellar CLI keys
+.data/
+.stellar/
+.soroban/
+
+# Test output
+coverage/
+
+# Tooling
+.vercel/
+.DS_Store
+
+# Private working notes (this repo is public and judged)
+BUILD_GUIDE.md
