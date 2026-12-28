@@ -1,0 +1,22 @@
+{
+  "name": "manifest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open Travel Rule kit for Stellar: wallet-ownership proofs and exchange-to-exchange Travel Rule records, with only salted hashes on-chain.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @manifest/web",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  }
+}

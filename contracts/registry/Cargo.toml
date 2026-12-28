@@ -1,0 +1,17 @@
+[package]
+name = "manifest-registry"
+version = "0.1.0"
+description = "Manifest registry: exchanges, wallet-ownership proofs and Travel Rule transfer commitments on Stellar"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
