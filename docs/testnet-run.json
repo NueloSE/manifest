@@ -1,46 +1,56 @@
 {
-  "ranAt": "2026-12-29T13:50:39.922Z",
+  "ranAt": "2026-12-29T15:23:09.703Z",
   "network": "testnet",
   "registry": "CAFIUHCQIVDHD55MVEG75LNNEXCHJAZFX3PYMC3CODFI3SM3QIN7FDNB",
   "story1": {
     "demoWallet": {
-      "transferId": "7254043491532470357",
+      "transferId": "2111567197521399635",
       "wallet": "GD5YY42DNUFDQDAGQD36UU56UTKIDO35LAM7LRXR5FXHFGO34VTILMVL",
       "method": "onchain",
-      "proofTx": "f39ac75a1cb6628f30841d7a13677e50f74404bfcb7f669639479885ed961cca",
-      "paymentTx": "5d67db1eaa48eaf60b7069488d1fa45f0184ff1267d91a91ab634858477aca4f",
+      "proofTx": "ebfe9a73eef8292136a84375db4d15d512caa2ba6d5d838b41557b9cc8a49839",
+      "paymentTx": "e73238c0e1cd9a114b176450b08ac8c6d05eb64c45c26ea3bb60640ce288d86f",
       "payout": "1500.0000000 DEMOEUR",
       "exchangeAccount": "GDTJBPWKVOQXPGHBW4PIBF5UMPMEDYUB7ZDSSDCTV5H3PPTFCXLZ5K5S"
     },
     "ownWallet": {
-      "transferId": "16234991981576446820",
-      "wallet": "GBRTHFOX4MATPOPIHP4MOBSGTOV2G2XVY4ICNYAKYYEHZBNJS55RI3TQ",
+      "transferId": "1337708400392951502",
+      "wallet": "GCI4LTTOYFXLNPXSIDPJEVF47WY4FV5SFF45XUEMV2ZS3IWRMKISABPU",
       "method": "message",
       "proofTx": null,
-      "paymentTx": "c5851372e2012943d18dee8d3cd1196480b85ddf9f083648f1d44d9aacdf8b5a",
+      "paymentTx": "142065bc740189abf38b19a3c27eae1d4a9ee0eff733b14050af850fbbf4c0c2",
       "payout": "15.0000000 XLM",
       "exchangeAccount": "GDTJBPWKVOQXPGHBW4PIBF5UMPMEDYUB7ZDSSDCTV5H3PPTFCXLZ5K5S"
+    },
+    "passkeyWallet": {
+      "transferId": "17209898609712311758",
+      "wallet": "CBJ4JEMSYFJJ6TSW5QT4C7LG4GV46SATHPDANZJWMKYM7WVIWLVGL3I4",
+      "method": "onchain",
+      "proofTx": "2cfdfa6d8dd74bc0fd3b71ae319aa865fe687b97ef54da8b2ee1d62fe01f9def",
+      "paymentTx": "b6b993acb77036d710bc0428d7a38ebb99555ceef0fe96b05458cd76ad5e7857",
+      "payout": "1500.0000000 DEMOEUR",
+      "exchangeAccount": "GDTJBPWKVOQXPGHBW4PIBF5UMPMEDYUB7ZDSSDCTV5H3PPTFCXLZ5K5S",
+      "walletTx": "32fcd84bafa962ef065af29764bfcc20dfff1747bc7600f852fab37f9defdb1d"
     }
   },
   "story2": {
     "accepted": {
-      "transferId": "10556607212625603661",
+      "transferId": "16101695393833672949",
       "from": "exchange_a",
       "to": "exchange_b",
-      "payloadHash": "11d2a61a19878a7c57c1b5f04450f01b3fcb9bce8ca191a2949e9b081c06e5d0",
-      "commitTx": "ec204fc8aa531a124b978931f1acdf2bf1a300a9bae66ad6c3aa2076ade16733",
-      "decisionTx": "ed1cd3b2d45ae0ef1e1d3e6edb2e2a93aeb3b1a76fe0bbe67e25081c0b42492e",
+      "payloadHash": "fb754f5466fe71f7a5dff4fecbc9cc8a72003281531ae5608089088c4d04fcf9",
+      "commitTx": "2aa4747fb3c5af5679c32eb08ac4857514ef99b8402ed75b574342f0b95dc9df",
+      "decisionTx": "9ec9fad53aa1afc2b8f35980efc7a99d0b253bca528142cec2ad601520769725",
       "accepted": true,
-      "paymentTx": "928b9dedefab50c80d4b24ee18c3cd4287afc1d4f0fe7120800b8f0cee98860b",
+      "paymentTx": "befc8b1181d344b32e690f210da5756bb7d480a521f4d02346dfdc33d175321e",
       "payout": "2000.0000000 DEMOEUR"
     },
     "rejected": {
-      "transferId": "776280466859458645",
+      "transferId": "2919710261027156038",
       "from": "exchange_a",
       "to": "exchange_b",
-      "payloadHash": "e1fac57b55f595e3a91caddde9315718bc3be4a4c8d8fb4c1bce4098653ab699",
-      "commitTx": "6eb0bcd265e4e06d9bd033e995c4105f9a363cd0f5fa3607d90a04fa19c7a7b4",
-      "decisionTx": "c93abeff946b686755cbcb6cae1f1c869262687fdebe1ef9c50d9c496464f7b4",
+      "payloadHash": "505872182da750d6d8ce26b6dd034685e6932efe342275ae7d5691165de4d42f",
+      "commitTx": "dddd12d6584d9bf5596a3dd6445e0ca9521cfe05a8f39923cbdc491544919aba",
+      "decisionTx": "14ba80d10c781535494472bc62fdea975ab49a7babb67edda148a0b6c9049c05",
       "accepted": false,
       "paymentTx": null,
       "payout": null

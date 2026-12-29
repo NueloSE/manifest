@@ -11,7 +11,7 @@ Built for Stellar Hacks: Full Orbit. Everything runs on Stellar testnet, with de
 1. Open the [guided demo](https://manifest-seven-zeta.vercel.app/demo) and press **Run the guided demo**. You need no wallet: demo accounts sign. Ten steps run both stories on testnet, five of them transactions, in about a minute, and each step links its transaction on Stellar Expert.
 2. At the end, open either timeline and press **Re-check against Stellar**. Your browser asks Stellar's public RPC and Horizon directly, not this app, and checks each step: the proof, the record's hash, the decision, and the payment's memo, amount and order.
 3. Open the [registry page](https://manifest-seven-zeta.vercel.app/registry). It reads the contract live: both exchanges, their accounts, and whether the code the contract runs is the build CI attested. Paste any address to see which exchange holds it.
-4. To prove a wallet of your own, open [Ana's page](https://manifest-seven-zeta.vercel.app/ana) and choose your wallet (Freighter, xBull, Albedo or another that Stellar Wallets Kit supports, on testnet).
+4. To prove a wallet of your own, open [Ana's page](https://manifest-seven-zeta.vercel.app/ana) and choose your wallet (Freighter, xBull, Albedo or another that Stellar Wallets Kit supports, on testnet). Or choose **A passkey wallet**: your device makes a passkey with Touch ID, Face ID, Windows Hello or your phone, and that passkey alone controls a new smart wallet on testnet.
 
 ## The problem
 
@@ -69,6 +69,8 @@ Ana withdraws €1,500 from Exchange A to a wallet she holds herself. The page a
 
 Without a wallet, use Ana's demo wallet: the server holds its testnet key, and it signs only challenges the server issued for withdrawals to that wallet. With your own wallet, the payout is test XLM at a demo rate of €100 per XLM. A wallet that isn't on testnet yet can prove control with the signed message, and the payment creates its account.
 
+A **passkey wallet** is the third choice: a smart account (a C address) that one passkey controls. The page makes the passkey with WebAuthn and sends only its public key; Exchange A deploys the [passkey wallet contract](#passkey-wallet-contract) for that key and pays the fee, but gets no say over the wallet. The wallet proves control on Stellar only, since it has no key that could sign a message: the passkey signs the authorization's payload, and the network runs the wallet's own `__check_auth`, which checks the signature. Exchange A pays it in DEMOEUR through DEMOEUR's token contract. A contract call can't carry a memo, so the withdrawal's record is what ties that payment to it.
+
 ### Story 2: a transfer between exchanges
 
 Ana sends €2,000 to her brother Lucas, a customer of Exchange B in Brazil. Before Exchange A pays, Exchange B must have the Travel Rule record: who sends, who receives, through which exchanges, and how much. The consoles at `/exchange-a` and `/exchange-b` run it, one exchange each:
@@ -86,7 +88,7 @@ The people are made up and their ID numbers start with TEST; Exchange B refuses 
 
 `/transfers/<id>` shows each step of a transfer: who took it, when, and its transaction. **Re-check against Stellar** then runs in the browser, against public RPC and Horizon. It reads each transaction itself, checks that it succeeded and that its hash matches, and decodes what it did:
 
-- Story 1: the wallet is self-hosted (`vasp_of` names no exchange), the nonce recomputed from the challenge has a proof (`has_proof`), and the proof transaction called `prove_control` with that wallet and nonce. For a signed message, it checks the SEP-53 signature.
+- Story 1: the wallet is self-hosted (`vasp_of` names no exchange), the nonce recomputed from the challenge has a proof (`has_proof`), and the proof transaction called `prove_control` with that wallet and nonce. For a signed message, it checks the SEP-53 signature. For a passkey wallet, it checks that the wallet runs the passkey wallet's code, and that the payment called `transfer` on DEMOEUR's token contract, for the right amount, from Exchange A to the wallet.
 - Story 2: the destination belongs to the receiving exchange, whose home domain is in the registry; the salted hash recomputed from the record matches `get_transfer`; the commit transaction holds exactly the transfer ID, both exchange IDs and the hash, and none of the record's personal details; the decision came from an account linked to the receiving exchange; and the payment carries the transfer ID as memo, pays the right amount to that exchange from an account linked to the sender, and landed after the decision.
 
 ## Verify it yourself
@@ -96,13 +98,13 @@ Each claim, and how to check it without trusting this site or this README:
 | Claim | How to check it |
 |---|---|
 | A wallet proves control with one signature, and the exchange pays the fee | Run the guided demo and open step 4's proof transaction: it calls `prove_control(wallet, nonce)`, Exchange A's account is its source and paid the fee, and the wallet signed only the authorization. The timeline's re-check recomputes the nonce from the challenge and asks `has_proof`. Library tests: [`packages/sdk/test/proofs.test.ts`](packages/sdk/test/proofs.test.ts) and [`sep53.test.ts`](packages/sdk/test/sep53.test.ts). |
-| Smart accounts (C addresses), such as passkey wallets, can prove control too | Contract tests `smart_account_proves_control_with_its_own_check`, `smart_account_refuses_another_key` and `smart_account_signature_covers_only_its_nonce` in [`contracts/registry/src/test/proofs.rs`](contracts/registry/src/test/proofs.rs): a test account's own `__check_auth` decides. There's no smart-account proof on testnet yet. |
+| A passkey wallet (a smart account, a C address) proves control with its own check | `npm run e2e` makes a passkey and gets its wallet; on testnet, the wallet's contract refuses a signature from another passkey, then accepts its own. Open the passkey row's proof transaction below: Exchange A's account is its source, and the authorization is the wallet's, which the network checked by calling the wallet's `__check_auth`. Contract tests in [`contracts/passkey-wallet/src/test.rs`](contracts/passkey-wallet/src/test.rs), such as `the_wallet_proves_control_in_the_registry`, `the_registry_refuses_another_passkey` and `a_proof_signature_covers_only_its_nonce`. |
 | No personal data goes on-chain | `commit` takes only a transfer ID, two exchange IDs and a 32-byte hash ([`contracts/registry/src/lib.rs`](contracts/registry/src/lib.rs)). Open any commit transaction on Stellar Expert to see its arguments. The timeline's re-check, and `npm run e2e`, search the commit transaction's bytes for every name, ID number, address and date in the record. |
 | The hash on Stellar commits to the record that was sent | The timeline shows the record and its salt; the re-check recomputes SHA-256(salt and canonical JSON) and compares it with `get_transfer`. Tests: `lets B reject a record whose hash doesn't match Stellar, and A then won't pay` in [`apps/web/tests/transfer-routes.test.ts`](apps/web/tests/transfer-routes.test.ts). |
 | Only the receiving exchange can accept, and only once | Contract tests `decide_needs_the_receiving_exchange` and `decide_happens_once` in [`contracts/registry/src/test/transfers.rs`](contracts/registry/src/test/transfers.rs). The re-check checks that the decision's source account is linked to the receiving exchange. |
 | Exchange A pays only after Exchange B accepts | The re-check compares ledgers: the payment landed after the decision. A rejected transfer has no payment (the rejected row below). Test: `refuses to decide before the hash is on Stellar, and to pay before B accepts`. |
-| Each payment is tied to its record | The payment's memo ID equals the transfer ID, on Stellar Expert and in the re-check. |
-| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build. To check it yourself, see [On testnet](#on-testnet). |
+| Each payment is tied to its record | The payment's memo ID equals the transfer ID, on Stellar Expert and in the re-check. A payment to a passkey wallet is a token contract call, which can't carry a memo: the re-check matches its recipient, amount and sender instead. |
+| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build, and a passkey withdrawal's re-check does the same for the wallet. To check it yourself, see [On testnet](#on-testnet) and [the passkey wallet's code](#passkey-wallet-contract). |
 
 ## Run it locally
 
@@ -115,11 +117,11 @@ npm run dev              # http://localhost:3000; the guided demo is at /demo
 npm run e2e              # while the dev server runs: both stories over HTTP, on testnet (about 1 minute)
 npm test                 # library and app tests
 cargo test               # contract tests
-stellar contract build   # builds target/wasm32v1-none/release/manifest_registry.wasm
-npm run generate -w @manifest/sdk   # regenerates the registry's TypeScript client from that wasm
+stellar contract build   # builds both contracts' wasm into target/wasm32v1-none/release/
+npm run generate -w @manifest/sdk   # regenerates the registry's TypeScript client from its wasm
 ```
 
-`npm run setup` makes five testnet accounts and funds them with Friendbot: the registry admin, Exchange A, Exchange B, the DEMOEUR issuer and Ana. It deploys a registry from the code already on testnet, registers both exchanges, and issues DEMOEUR, a demo euro. It prints public addresses and transaction links, never a secret key; the keys go to `apps/web/.env.local`, which git ignores ([.env.example](.env.example) lists them). Run it again to finish an interrupted setup or to refill Exchange A's DEMOEUR, or `npm run setup -- --fresh` to start over with new accounts and a new registry. If a testnet reset has removed the contract code, run `stellar contract build` first, and setup uploads it.
+`npm run setup` makes five testnet accounts and funds them with Friendbot: the registry admin, Exchange A, Exchange B, the DEMOEUR issuer and Ana. It deploys a registry from the code already on testnet, registers both exchanges, issues DEMOEUR, a demo euro, and deploys DEMOEUR's token contract, through which passkey wallets are paid. Passkey wallets deploy from the code already on testnet too. It prints public addresses and transaction links, never a secret key; the keys go to `apps/web/.env.local`, which git ignores ([.env.example](.env.example) lists them). Run it again to finish an interrupted setup or to refill Exchange A's DEMOEUR, or `npm run setup -- --fresh` to start over with new accounts and a new registry. If a testnet reset has removed the contract code, run `stellar contract build` first, and setup uploads it.
 
 To host a copy, as the live site does on Vercel, give setup the host's home domains and its own settings file:
 
@@ -164,23 +166,58 @@ shasum -a 256 deployed.wasm                                   # 37daa3a6…, the
 gh attestation verify deployed.wasm --repo NueloSE/manifest   # GitHub's signed record of the CI run that built it
 ```
 
-The last command uses the GitHub CLI; the same records are on the repo's [attestations page](https://github.com/NueloSE/manifest/attestations). Each push to `main` attests its own build, so later commits that leave the contract alone are listed too: they built the same bytes. Every CI run also prints its build's hash under "Print the wasm hash". A build on macOS comes out slightly different, so a local Mac build won't match.
+The last command uses the GitHub CLI; the same records are on the repo's [attestations page](https://github.com/NueloSE/manifest/attestations). Each push to `main` attests its own build, so later commits that leave the contract alone are listed too: they built the same bytes. Every CI run also prints its builds' hashes under "Print the wasm hashes". A build on macOS comes out slightly different, so a local Mac build won't match.
 
-### Transactions from the last end-to-end run
+## Passkey wallet contract
+
+A smart account is a contract that holds funds and decides for itself what counts as its signature. The passkey wallet, in [`contracts/passkey-wallet`](contracts/passkey-wallet/src/lib.rs), stores one passkey's P-256 public key. When the network asks it to approve an authorization, its `__check_auth` checks three things:
+
+- The WebAuthn client data starts with `{"type":"webauthn.get","challenge":"…"`, and the challenge is the authorization's payload in base64url. So the passkey's signature covers that authorization and nothing else.
+- The authenticator data has the user-present flag.
+- `secp256r1_verify` accepts the signature over the authenticator data and the client data's SHA-256, in the low-S form the network requires.
+
+| Function | What it does |
+|---|---|
+| `__constructor(public_key)` | Stores the passkey's public key (65 bytes, uncompressed) when the wallet is deployed |
+| `public_key()` | Returns that key |
+| `__check_auth(payload, signature, contexts)` | Called by the network, never directly: approves an authorization that the passkey signed |
+
+The app deploys each wallet from Exchange A's account, with SHA-256 of the public key as salt, so a passkey always gets the same address. Nothing in the wallet names Exchange A: it can't sign for the wallet or move its funds.
+
+### The passkey wallet on testnet
+
+| | |
+|---|---|
+| Code | Wasm hash `10f30760875b706d801a28d00e1925740c43a0f1be5ded034900b317f371b6f6`, built by CI from commit [`157dd9f`](https://github.com/NueloSE/manifest/commit/157dd9fc8f6ef026b7f53b2154f9881b9eb769c8) ([run](https://github.com/NueloSE/manifest/actions/runs/52547846752)) |
+| Upload | [transaction](https://stellar.expert/explorer/testnet/tx/f180b7078d2df223158e66162f728bfce1f01e61ef50c11f6a5e4c171fcbe946) |
+| A wallet | [`CBJ4J…L3I4`](https://stellar.expert/explorer/testnet/contract/CBJ4JEMSYFJJ6TSW5QT4C7LG4GV46SATHPDANZJWMKYM7WVIWLVGL3I4), deployed by the last end-to-end run ([`32fcd84b…`](https://stellar.expert/explorer/testnet/tx/32fcd84bafa962ef065af29764bfcc20dfff1747bc7600f852fab37f9defdb1d)), which then proved control with it |
+
+Every passkey wallet the app deploys runs this code, and a passkey withdrawal's re-check compares the wallet's code with this hash. To check the code against CI's build:
+
+```bash
+stellar contract fetch --wasm-hash 10f30760875b706d801a28d00e1925740c43a0f1be5ded034900b317f371b6f6 --network testnet --out-file passkey-wallet.wasm
+shasum -a 256 passkey-wallet.wasm                                   # the hash above
+gh attestation verify passkey-wallet.wasm --repo NueloSE/manifest   # GitHub's signed record of the CI run that built it
+```
+
+## Transactions from the last end-to-end run
 
 `npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 29 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
 
-| Story 1 | Proof | Payment, with the transfer ID as memo ID |
+| Story 1 | Proof | Payment |
 |---|---|---|
-| Ana's demo wallet, proved on Stellar | [`f39ac75a…`](https://stellar.expert/explorer/testnet/tx/f39ac75a1cb6628f30841d7a13677e50f74404bfcb7f669639479885ed961cca) | [`5d67db1e…`](https://stellar.expert/explorer/testnet/tx/5d67db1eaa48eaf60b7069488d1fa45f0184ff1267d91a91ab634858477aca4f): 1,500 DEMOEUR |
-| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`c5851372…`](https://stellar.expert/explorer/testnet/tx/c5851372e2012943d18dee8d3cd1196480b85ddf9f083648f1d44d9aacdf8b5a): 15 XLM |
+| Ana's demo wallet, proved on Stellar | [`ebfe9a73…`](https://stellar.expert/explorer/testnet/tx/ebfe9a73eef8292136a84375db4d15d512caa2ba6d5d838b41557b9cc8a49839) | [`e73238c0…`](https://stellar.expert/explorer/testnet/tx/e73238c0e1cd9a114b176450b08ac8c6d05eb64c45c26ea3bb60640ce288d86f): 1,500 DEMOEUR, with the transfer ID as memo ID |
+| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`142065bc…`](https://stellar.expert/explorer/testnet/tx/142065bc740189abf38b19a3c27eae1d4a9ee0eff733b14050af850fbbf4c0c2): 15 XLM, with the transfer ID as memo ID |
+| A new passkey wallet ([deployed](https://stellar.expert/explorer/testnet/tx/32fcd84bafa962ef065af29764bfcc20dfff1747bc7600f852fab37f9defdb1d)), proved on Stellar by its passkey | [`2cfdfa6d…`](https://stellar.expert/explorer/testnet/tx/2cfdfa6d8dd74bc0fd3b71ae319aa865fe687b97ef54da8b2ee1d62fe01f9def) | [`b6b993ac…`](https://stellar.expert/explorer/testnet/tx/b6b993acb77036d710bc0428d7a38ebb99555ceef0fe96b05458cd76ad5e7857): 1,500 DEMOEUR through DEMOEUR's token contract |
+
+Before that proof, the run had another passkey sign for the same wallet: the wallet's contract refused it, so nothing reached the chain.
 
 | Story 2 | Commit (the salted hash) | Decision | Payment, with the transfer ID as memo ID |
 |---|---|---|---|
-| Ana to Lucas, €2,000, accepted | [`ec204fc8…`](https://stellar.expert/explorer/testnet/tx/ec204fc8aa531a124b978931f1acdf2bf1a300a9bae66ad6c3aa2076ade16733) | [`ed1cd3b2…`](https://stellar.expert/explorer/testnet/tx/ed1cd3b2d45ae0ef1e1d3e6edb2e2a93aeb3b1a76fe0bbe67e25081c0b42492e): accepted | [`928b9ded…`](https://stellar.expert/explorer/testnet/tx/928b9dedefab50c80d4b24ee18c3cd4287afc1d4f0fe7120800b8f0cee98860b): 2,000 DEMOEUR |
-| Javier to Mariana, €750, rejected | [`6eb0bcd2…`](https://stellar.expert/explorer/testnet/tx/6eb0bcd265e4e06d9bd033e995c4105f9a363cd0f5fa3607d90a04fa19c7a7b4) | [`c93abeff…`](https://stellar.expert/explorer/testnet/tx/c93abeff946b686755cbcb6cae1f1c869262687fdebe1ef9c50d9c496464f7b4): rejected | None: Exchange A won't pay |
+| Ana to Lucas, €2,000, accepted | [`2aa4747f…`](https://stellar.expert/explorer/testnet/tx/2aa4747fb3c5af5679c32eb08ac4857514ef99b8402ed75b574342f0b95dc9df) | [`9ec9fad5…`](https://stellar.expert/explorer/testnet/tx/9ec9fad53aa1afc2b8f35980efc7a99d0b253bca528142cec2ad601520769725): accepted | [`befc8b11…`](https://stellar.expert/explorer/testnet/tx/befc8b1181d344b32e690f210da5756bb7d480a521f4d02346dfdc33d175321e): 2,000 DEMOEUR |
+| Javier to Mariana, €750, rejected | [`dddd12d6…`](https://stellar.expert/explorer/testnet/tx/dddd12d6584d9bf5596a3dd6445e0ca9521cfe05a8f39923cbdc491544919aba) | [`14ba80d1…`](https://stellar.expert/explorer/testnet/tx/14ba80d10c781535494472bc62fdea975ab49a7babb67edda148a0b6c9049c05): rejected | None: Exchange A won't pay |
 
-Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/7254043491532470357), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/10556607212625603661) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/776280466859458645).
+Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/2111567197521399635), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/17209898609712311758), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/16101695393833672949) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/2919710261027156038).
 
 The run recomputes each committed hash from the record and its salt, and checks that the commit transaction, as stored on Stellar, holds none of the record's personal details or its amount.
 
@@ -188,22 +225,23 @@ The run recomputes each committed hash from the record and its salt, and checks 
 
 | Part | Tests | What they cover |
 |---|---|---|
-| Contract | 30, `cargo test` | Who may call what, state changes, events, TTLs, and a smart account proving control through its own `__check_auth` |
-| Library | 132, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, retrying sends after sequence clashes, records and their EU and Brazil rules, sealing, discovery |
-| App | 109, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, Exchange B's inbox refusing bad envelopes, timelines and the re-check's verdicts, the registry page's reads |
-| End to end | `npm run e2e` | Both stories on testnet, each step checked on Stellar |
+| Contracts | 43, `cargo test` | Registry (30): who may call what, state changes, events, TTLs, and a smart account proving control through its own `__check_auth`. Passkey wallet (13): WebAuthn signatures, other passkeys and payloads, missing user presence, high-S signatures, and proofs in the registry |
+| Library | 158, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, passkey keys and signatures, retrying sends after sequence clashes, asking a busy RPC again without ever sending twice, records and their EU and Brazil rules, sealing, discovery |
+| App | 125, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, passkey wallets, a plain 503 while testnet's RPC is busy, Exchange B's inbox refusing bad envelopes, timelines and the re-check's verdicts, the registry page's reads |
+| End to end | `npm run e2e` | Both stories on testnet, with three kinds of wallet in story 1, each step checked on Stellar |
 
-CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds the wasm and attests it; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
+CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds both contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
 
 ## Repo layout
 
 ```text
-contracts/registry/   Soroban registry contract (Rust) and its tests
-packages/sdk/         TypeScript library: challenges, ownership proofs, the registry's typed client, Travel Rule records, sealing and discovery
-apps/web/             Next.js site and API routes: the guided demo, Ana's page, both exchange consoles, timelines and the registry page
-scripts/              npm run setup (testnet accounts, registry, DEMOEUR) and npm run e2e (both stories over HTTP)
-docs/                 The last end-to-end run's transaction hashes
-.github/workflows/    CI: contract checks and build, library and app checks, secret scan
+contracts/registry/        Soroban registry contract (Rust) and its tests
+contracts/passkey-wallet/  Soroban smart account that one passkey controls, and its tests
+packages/sdk/              TypeScript library: challenges, ownership proofs, passkeys, the registry's typed client, Travel Rule records, sealing and discovery
+apps/web/                  Next.js site and API routes: the guided demo, Ana's page, both exchange consoles, timelines and the registry page
+scripts/                   npm run setup (testnet accounts, registry, DEMOEUR) and npm run e2e (both stories over HTTP)
+docs/                      The last end-to-end run's transaction hashes
+.github/workflows/         CI: contract checks and builds, library and app checks, secret scan
 ```
 
 ## Limits
@@ -214,11 +252,11 @@ docs/                 The last end-to-end run's transaction hashes
 - **One site, two exchanges.** Both home domains are paths on one site. A real exchange serves `stellar.toml` at the root of its own domain.
 - **One registry admin.** A single key registers and suspends exchanges. A shared registry would need a multisig or governance in its place.
 - **Records live with the exchanges.** Each copy of the app keeps its own: a file when run locally, Redis on the live site. A transfer made on one copy has no timeline on another.
+- **A minimal passkey wallet.** One passkey per wallet, with no recovery: losing the passkey loses the wallet. The contract requires the user-present flag but not user verification, and it doesn't check the site's origin; the passkey itself signs only for the site that made it. Your browser remembers which wallet is yours, so clearing the site's data forgets its address.
 
 ## Roadmap
 
 - A draft SEP for the `stellar.toml` fields (the Travel Rule endpoint and encryption key) and the ownership-proof format.
-- A passkey smart wallet proving control on testnet; the contract already supports smart accounts.
 - A token that refuses a transfer between registered exchanges until `is_cleared` is true.
 - More country profiles than the EU's and Brazil's.
 - Production key management, one deployment per exchange, and mainnet.
