@@ -33,6 +33,14 @@ jobs:
         run: stellar contract build
       - name: Print the wasm hash
         run: sha256sum target/wasm32v1-none/release/*.wasm
+      # Testnet runs this file. Builds are platform-specific (a macOS build
+      # hashes differently), so deploys use CI's build, which anyone can check.
+      - name: Keep the wasm for deployment
+        uses: actions/upload-artifact@v7
+        with:
+          name: manifest-registry-wasm
+          path: target/wasm32v1-none/release/manifest_registry.wasm
+          if-no-files-found: error
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -42,6 +50,28 @@ jobs:
         run: |
           npm run generate -w @manifest/sdk
           git diff --exit-code -- packages/sdk/src/generated
+
+  attest:
+    name: Attest the contract build
+    # On pushes to main, sign GitHub's record that this run built the wasm
+    # (check it with `gh attestation verify`). This job runs no build code
+    # and is the only one that can get the signing token.
+    needs: contract
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: manifest-registry-wasm
+      - name: Attest the wasm's build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: manifest_registry.wasm
 
   web:
     name: Library and web app (Node)
