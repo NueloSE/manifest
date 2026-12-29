@@ -24,6 +24,7 @@ import {
   challengeNonce,
   clientDataMatches,
   hexToBytes,
+  isBusyRpc,
   isChallengeExpired,
   isP256PublicKey,
   passkeyChallenge,
@@ -50,7 +51,7 @@ import {
   type ProofMethod,
   type Withdrawal,
 } from "@/lib/withdrawal";
-import { ApiError } from "./http";
+import { ApiError, networkBusy } from "./http";
 import { assertNotBusy, randomTransferId, type Services } from "./services";
 
 /** Ledgers a signed authorization entry stays valid: a little over the challenge's 10 minutes at ~5 s a ledger. */
@@ -436,6 +437,7 @@ function replaced(): ApiError {
 
 /** Turns a network or simulation failure into a message a person can act on. */
 function networkError(what: "proof" | "passkey proof" | "payment" | "wallet", error: unknown): ApiError {
+  if (isBusyRpc(error)) return networkBusy();
   const detail = error instanceof Error ? error.message : String(error);
   if (/Error\(Contract, #2\)/.test(detail) && what !== "wallet") {
     return new ApiError(409, "already_on_chain", "This proof is already on Stellar. Ask for a new challenge and sign again.");

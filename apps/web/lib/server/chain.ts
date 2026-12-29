@@ -27,6 +27,7 @@ import {
   submitProveControl,
   submitTransaction,
   vaspOf,
+  whileBusy,
   type SubmittedTransaction,
   type TransferRecord,
   type Vasp,
@@ -127,7 +128,7 @@ export function getChain(config: ServerConfig): Chain {
 
   /** Whether a contract is deployed at `contractId`, and the hash of the wasm its instance entry names. */
   async function contractCode(contractId: string): Promise<{ exists: boolean; wasmHash: string | null }> {
-    const { entries } = await server.getLedgerEntries(new Contract(contractId).getFootprint());
+    const { entries } = await whileBusy(() => server.getLedgerEntries(new Contract(contractId).getFootprint()));
     const data = entries[0]?.val;
     if (data?.type !== "contractData") return { exists: false, wasmHash: null };
     const value = data.contractData.val;
@@ -156,7 +157,7 @@ export function getChain(config: ServerConfig): Chain {
     vaspOf: (account) => vaspOf(registry, account),
 
     async latestLedger() {
-      return (await server.getLatestLedger()).sequence;
+      return (await whileBusy(() => server.getLatestLedger())).sequence;
     },
 
     async accountState(account) {
@@ -166,7 +167,7 @@ export function getChain(config: ServerConfig): Chain {
         new xdr.LedgerKeyTrustLine({ accountId, asset: config.demoeur.toTrustLineXdrObject() }),
       );
       // One request for both; a missing entry is simply absent from the answer.
-      const { entries } = await server.getLedgerEntries(accountKey, trustKey);
+      const { entries } = await whileBusy(() => server.getLedgerEntries(accountKey, trustKey));
       const types = entries.map((entry) => entry.val.type);
       return { exists: types.includes("account"), trustsDemoeur: types.includes("trustline") };
     },
@@ -267,11 +268,13 @@ export function getChain(config: ServerConfig): Chain {
         ...(name === "transfer_committed" ? ["*", "*"] : []),
       ];
       const query = (startLedger: number) =>
-        server.getEvents({
-          startLedger,
-          filters: [{ type: "contract", contractIds: [config.registryId], topics: [topics] }],
-          limit: 5,
-        });
+        whileBusy(() =>
+          server.getEvents({
+            startLedger,
+            filters: [{ type: "contract", contractIds: [config.registryId], topics: [topics] }],
+            limit: 5,
+          }),
+        );
       let response;
       try {
         response = await query(fromLedger);
@@ -287,7 +290,7 @@ export function getChain(config: ServerConfig): Chain {
     },
 
     async getPayment(txHash) {
-      const response = await server.getTransaction(txHash);
+      const response = await whileBusy(() => server.getTransaction(txHash));
       if (response.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
       const parsed = TransactionBuilder.fromXDR(response.envelopeXdr, config.networkPassphrase);
       const tx = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
@@ -315,7 +318,7 @@ export function getChain(config: ServerConfig): Chain {
 
     async registryInfo() {
       const [{ result: admin }, code] = await Promise.all([
-        registry.admin(),
+        whileBusy(() => registry.admin()),
         // The contract's instance entry names the code it runs by the code's SHA-256.
         contractCode(config.registryId),
       ]);

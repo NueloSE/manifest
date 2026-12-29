@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StrKey } from "@stellar/stellar-sdk";
 import {
   bytesToHex,
   challengeNonce,
+  getVasp,
   hasOnchainProof,
   RegistryClient,
   RegistryErrors,
+  RpcBusyError,
+  SEND_ATTEMPTS,
   testnet,
   vaspOf,
   type OwnershipChallenge,
@@ -87,12 +90,18 @@ describe("testnet deployment", () => {
 });
 
 describe("registry reads", () => {
-  // A stand-in client: these helpers only call two read methods.
-  function fakeRegistry(answers: { vaspOf?: string | null; hasProof?: boolean }) {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // A stand-in client: these helpers only call two read methods. The first
+  // `busy` calls fail as testnet's RPC does when it's overloaded.
+  function fakeRegistry(answers: { vaspOf?: string | null; hasProof?: boolean; busy?: number }) {
     const calls: { method: string; args: Record<string, unknown> }[] = [];
     const registry = {
       vasp_of: async (args: Record<string, unknown>) => {
         calls.push({ method: "vasp_of", args });
+        if (calls.length <= (answers.busy ?? 0)) throw { code: -32004, message: "preflight queue full; retry later" };
         return { result: answers.vaspOf ?? undefined };
       },
       has_proof: async (args: Record<string, unknown>) => {
@@ -122,5 +131,37 @@ describe("registry reads", () => {
     expect(calls).toEqual([
       { method: "has_proof", args: { owner: challenge.owner, nonce: challengeNonce(challenge) } },
     ]);
+  });
+
+  it("asks again while the RPC is busy, as testnet's is under load", async () => {
+    vi.useFakeTimers();
+    const { registry, calls } = fakeRegistry({ vaspOf: "exchange_b", busy: 2 });
+    const answer = vaspOf(registry, provedOnTestnet.owner);
+    await vi.runAllTimersAsync();
+    expect(await answer).toBe("exchange_b");
+    expect(calls).toHaveLength(3);
+  });
+
+  it(`gives up with RpcBusyError after ${SEND_ATTEMPTS} busy answers`, async () => {
+    vi.useFakeTimers();
+    const { registry, calls } = fakeRegistry({ busy: Infinity });
+    const answer = vaspOf(registry, provedOnTestnet.owner);
+    const settled = expect(answer).rejects.toBeInstanceOf(RpcBusyError);
+    await vi.runAllTimersAsync();
+    await settled;
+    expect(calls).toHaveLength(SEND_ATTEMPTS);
+  });
+
+  it("doesn't take a busy RPC for an unknown exchange", async () => {
+    vi.useFakeTimers();
+    const registry = {
+      get_vasp: async () => {
+        throw { code: -32004, message: "preflight queue full; retry later" };
+      },
+    } as unknown as RegistryClient;
+    const answer = getVasp(registry, "exchange_b");
+    const settled = expect(answer).rejects.toBeInstanceOf(RpcBusyError);
+    await vi.runAllTimersAsync();
+    await settled;
   });
 });

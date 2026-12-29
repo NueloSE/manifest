@@ -203,12 +203,55 @@ export function isSequenceClash(sent: rpc.Api.SendTransactionResponse): boolean 
   return code === "txBadSeq" || code === "txInsufficientFee";
 }
 
+/** Stellar's RPC stayed busy through every attempt of a call. */
+export class RpcBusyError extends Error {
+  constructor() {
+    super("Stellar testnet's RPC is busy right now. Try again in a moment.");
+    this.name = "RpcBusyError";
+  }
+}
+
+/**
+ * Whether an RPC call failed only because the server was busy, so the same
+ * call can work a moment later. Testnet's RPC answers "preflight queue full;
+ * retry later" (JSON-RPC error -32004) when too many simulations wait, and
+ * its gateway can answer 429 or 503.
+ */
+export function isBusyRpc(error: unknown): boolean {
+  if (error instanceof RpcBusyError) return true;
+  if (typeof error !== "object" || error === null) return false;
+  const e = error as { code?: unknown; message?: unknown; response?: { status?: unknown } };
+  if (e.code === -32004) return true;
+  if (e.response?.status === 429 || e.response?.status === 503) return true;
+  return typeof e.message === "string" && /retry later|queue full|too many requests/i.test(e.message);
+}
+
+/**
+ * Runs an RPC call that changes nothing on-chain (a read, a simulation or a
+ * poll), and runs it again while the RPC is busy, up to SEND_ATTEMPTS times
+ * with growing pauses; then throws RpcBusyError. Never wrap a send in it: a
+ * send that seemed to fail may still land.
+ */
+export async function whileBusy<T>(call: () => Promise<T>, retryDelayMs = 1500): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      // An inner call already retried; don't multiply the waits.
+      if (error instanceof RpcBusyError || !isBusyRpc(error)) throw error;
+      if (attempt >= SEND_ATTEMPTS) throw new RpcBusyError();
+      await sleep(retryDelayMs * attempt + Math.random() * retryDelayMs);
+    }
+  }
+}
+
 /**
  * Builds, simulates (for contract calls), signs and sends a transaction
  * through RPC, then waits for it to land. If another transaction from the
  * same account got in first, it builds it again with a fresh sequence number
- * and resends it, up to SEND_ATTEMPTS times. Throws with the reason when it
- * doesn't succeed.
+ * and resends it, up to SEND_ATTEMPTS times. While the RPC is busy, it asks
+ * again before the send, never for the send itself. Throws with the reason
+ * when it doesn't succeed.
  */
 export async function submitTransaction({
   server,
@@ -226,12 +269,12 @@ export async function submitTransaction({
   let sent: rpc.Api.SendTransactionResponse;
   for (let attempt = 1; ; attempt++) {
     // The account is read each time, for its current sequence number.
-    const account = await server.getAccount(source.publicKey());
+    const account = await whileBusy(() => server.getAccount(source.publicKey()), retryDelayMs);
     const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase }).setTimeout(120);
     for (const operation of operations) builder.addOperation(operation);
     if (memo) builder.addMemo(memo);
-    let tx = builder.build();
-    if (isContractCall) tx = await server.prepareTransaction(tx);
+    const built = builder.build();
+    const tx = isContractCall ? await whileBusy(() => server.prepareTransaction(built), retryDelayMs) : built;
     tx.sign(source, ...signers);
 
     sent = await server.sendTransaction(tx);
@@ -244,7 +287,8 @@ export async function submitTransaction({
     // a random part, keeps two senders from clashing again in step.
     await sleep(retryDelayMs * attempt + Math.random() * retryDelayMs);
   }
-  const final = await server.pollTransaction(sent.hash, { attempts: 30 });
+  const hash = sent.hash;
+  const final = await whileBusy(() => server.pollTransaction(hash, { attempts: 30 }), retryDelayMs);
   if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new Error(`Transaction ${sent.hash} did not succeed: ${final.status}`);
   }

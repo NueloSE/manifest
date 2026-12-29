@@ -2,7 +2,7 @@
 // Nothing here is submitted to Stellar: the wallet signs, the server checks.
 
 import { Address, StrKey, hash, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
-import { buildAuthEntryPreimage } from "@manifest/sdk";
+import { buildAuthEntryPreimage, whileBusy } from "@manifest/sdk";
 import { stellarConfig } from "@/lib/stellar";
 
 // A placeholder contract ID until the registry is deployed: no contract exists
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
 
   let latestLedger: number;
   try {
-    latestLedger = (await new rpc.Server(stellarConfig.rpcUrl).getLatestLedger()).sequence;
+    const server = new rpc.Server(stellarConfig.rpcUrl);
+    latestLedger = (await whileBusy(() => server.getLatestLedger())).sequence;
   } catch {
     return Response.json({ error: "Could not reach Stellar RPC. Try again." }, { status: 502 });
   }

@@ -52,6 +52,7 @@ import {
   signSep53Message,
   testnet,
   vaspOf,
+  whileBusy,
   type OwnershipChallenge,
   type SoftwarePasskey,
   type TravelRuleRecord,
@@ -117,25 +118,37 @@ interface InboxEntry {
   payment?: { txHash: string };
 }
 
+/** How many times a call is sent while the site answers that Stellar testnet is busy. */
+const BUSY_ATTEMPTS = 4;
+
+/**
+ * Sends a request and reads its JSON answer. When the site answers 503
+ * network_busy (testnet's RPC stayed busy), it waits and asks again, as a
+ * person would press Retry, and says so in the log.
+ */
+async function request(path: string, body?: unknown): Promise<{ res: Response; json: Record<string, unknown> }> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = (await res.json()) as Record<string, unknown>;
+    if (res.status !== 503 || json.code !== "network_busy" || attempt >= BUSY_ATTEMPTS) return { res, json };
+    console.log(`  … ${path} answered that Stellar testnet is busy; asking again`);
+    await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
+  }
+}
+
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${base}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = (await res.json()) as T & { error?: string };
-  if (!res.ok) throw new Error(`${path} answered ${res.status}: ${json.error ?? JSON.stringify(json)}`);
-  return json;
+  const { res, json } = await request(path, body);
+  if (!res.ok) throw new Error(`${path} answered ${res.status}: ${String(json.error ?? JSON.stringify(json))}`);
+  return json as T;
 }
 
 /** A call that should fail: its status and error code. */
 async function apiRefusal(path: string, body: unknown): Promise<{ status: number; code: string; error: string }> {
-  const res = await fetch(`${base}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await res.json()) as { code?: string; error?: string };
+  const { res, json } = await request(path, body) as { res: Response; json: { code?: string; error?: string } };
   if (res.ok) throw new Error(`${path} should have refused, but answered ${res.status}`);
   return { status: res.status, code: json.code ?? "", error: json.error ?? "" };
 }
@@ -147,7 +160,7 @@ function check(condition: boolean, what: string): asserts condition {
 
 /** A successful transaction, read from the chain. */
 async function transactionOnChain(hash: string) {
-  const tx = await server.getTransaction(hash);
+  const tx = await whileBusy(() => server.getTransaction(hash));
   if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Transaction ${hash} isn't on-chain: ${tx.status}`);
   return tx;
 }
@@ -175,7 +188,7 @@ async function paymentOnChain(hash: string, networkPassphrase: string) {
 
 /** The code a contract runs, as its wasm hash in hex; null when there's no such contract. */
 async function contractCode(address: string): Promise<string | null> {
-  const { entries } = await server.getLedgerEntries(new Contract(address).getFootprint());
+  const { entries } = await whileBusy(() => server.getLedgerEntries(new Contract(address).getFootprint()));
   const data = entries[0]?.val;
   if (data?.type !== "contractData") return null;
   const value = data.contractData.val;
@@ -185,11 +198,12 @@ async function contractCode(address: string): Promise<string | null> {
 
 /** A token balance in stroops, read by simulating balance(holder); `source` only has to exist. */
 async function tokenBalance(token: string, holder: string, source: string, networkPassphrase: string): Promise<bigint> {
-  const tx = new TransactionBuilder(await server.getAccount(source), { fee: BASE_FEE, networkPassphrase })
+  const account = await whileBusy(() => server.getAccount(source));
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
     .addOperation(new Contract(token).call("balance", new Address(holder).toScVal()))
     .setTimeout(30)
     .build();
-  const simulated = await server.simulateTransaction(tx);
+  const simulated = await whileBusy(() => server.simulateTransaction(tx));
   if (!rpc.Api.isSimulationSuccess(simulated) || !simulated.result) {
     throw new Error(`Couldn't read the balance of ${holder}: ${JSON.stringify(simulated)}`);
   }
@@ -338,7 +352,7 @@ async function story2(
     payout: null as string | null,
   };
   if (!transfer.accept) {
-    const refused = await fetch(`${base}/api/transfers/${created.id}/pay`, { method: "POST" });
+    const refused = await apiRefusal(`/api/transfers/${created.id}/pay`, {});
     check(refused.status === 409, `${a.id} refuses to pay a rejected transfer`);
     return result;
   }
@@ -386,7 +400,7 @@ async function main() {
 
   // A visitor's own wallet: a new key that signs here, as a wallet app would.
   const own = Keypair.random();
-  await server.fundAddress(own.publicKey());
+  await whileBusy(() => server.fundAddress(own.publicKey()));
   const ownWallet = await story1("Own wallet", config, registry, own.publicKey(), "message", async (issued) => ({
     signature: signSep53Message(own, issued.message!),
   }));

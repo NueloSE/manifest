@@ -2,6 +2,7 @@
 // message, JSON body parsing, and a wrapper that turns errors into responses.
 
 import "server-only";
+import { isBusyRpc } from "@manifest/sdk";
 import { isTransferId } from "@/lib/transfer";
 import { SetupNeededError } from "./config";
 
@@ -45,6 +46,10 @@ export async function respond(work: () => Promise<unknown>, status = 200): Promi
     if (error instanceof SetupNeededError) {
       return Response.json({ error: error.message, code: "setup_needed", missing: error.missing }, { status: 503 });
     }
+    if (isBusyRpc(error)) {
+      const busy = networkBusy();
+      return Response.json({ error: busy.message, code: busy.code }, { status: busy.status });
+    }
     // Log the cause for the operator; send the user a plain message. Errors
     // here come from the network or the SDK and never contain keys.
     console.error(error);
@@ -68,6 +73,7 @@ export function vaspIdFrom(value: unknown): string {
  * contract errors get their own words; anything else is logged and named.
  */
 export function failedOnStellar(what: string, error: unknown, known: Record<number, ApiError> = {}): ApiError {
+  if (isBusyRpc(error)) return networkBusy();
   const detail = error instanceof Error ? error.message : String(error);
   for (const [code, apiError] of Object.entries(known)) {
     if (new RegExp(`Error\\(Contract, #${code}\\)`).test(detail)) return apiError;
@@ -75,4 +81,12 @@ export function failedOnStellar(what: string, error: unknown, known: Record<numb
   console.error(`The ${what} failed:`, error);
   const reason = detail.split("\n")[0]!.slice(0, 200);
   return new ApiError(502, "network", `Stellar testnet didn't accept the ${what} (${reason}). Try again.`);
+}
+
+/**
+ * Stellar's RPC stayed busy while the library kept asking for a while, as
+ * testnet's can under load ("preflight queue full; retry later").
+ */
+export function networkBusy(): ApiError {
+  return new ApiError(503, "network_busy", "Stellar testnet is busy right now. Try again in a moment.");
 }

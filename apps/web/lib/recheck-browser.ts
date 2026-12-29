@@ -23,6 +23,7 @@ import {
   hasProof,
   isCleared,
   vaspOf,
+  whileBusy,
 } from "@manifest/sdk";
 import { runChecks, type Check, type OperationFacts, type RecheckConfig, type StellarReader, type TransactionFacts } from "./recheck";
 import type { RecheckSubject } from "./timeline";
@@ -68,7 +69,7 @@ export function stellarReader(config: BrowserRecheckConfig): StellarReader {
     transaction: once((hash: string) => readTransaction(server, config, hash)),
     contractCode: once(async (address: string) => {
       // A contract's instance entry names the code it runs by the code's SHA-256.
-      const { entries } = await server.getLedgerEntries(new Contract(address).getFootprint());
+      const { entries } = await whileBusy(() => server.getLedgerEntries(new Contract(address).getFootprint()));
       const data = entries[0]?.val;
       if (data?.type !== "contractData") return { exists: false, wasmHash: null };
       const value = data.contractData.val;
@@ -82,7 +83,7 @@ export function stellarReader(config: BrowserRecheckConfig): StellarReader {
 }
 
 async function readTransaction(server: rpc.Server, config: BrowserRecheckConfig, hash: string): Promise<TransactionFacts | null> {
-  const found = await server.getTransaction(hash);
+  const found = await whileBusy(() => server.getTransaction(hash));
   if (found.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) {
     return transactionFacts(hash, TransactionBuilder.fromXDR(found.envelopeXdr, config.networkPassphrase), {
       successful: found.status === rpc.Api.GetTransactionStatus.SUCCESS,

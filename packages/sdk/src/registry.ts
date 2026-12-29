@@ -1,7 +1,8 @@
 // Read-only questions for the registry contract. Each one simulates a call,
-// so it needs no keys and costs nothing.
+// so it needs no keys and costs nothing, and asks again while the RPC is busy.
 
 import { challengeNonce, type OwnershipChallenge } from "./challenge.ts";
+import { whileBusy } from "./proofs.ts";
 import type { Client as RegistryClient, TransferRecord, Vasp } from "./generated/registry/index.ts";
 
 /**
@@ -9,13 +10,13 @@ import type { Client as RegistryClient, TransferRecord, Vasp } from "./generated
  * exchange has linked it, as for a self-hosted wallet.
  */
 export async function vaspOf(registry: RegistryClient, account: string): Promise<string | null> {
-  const { result } = await registry.vasp_of({ account });
+  const { result } = await whileBusy(() => registry.vasp_of({ account }));
   return result ?? null;
 }
 
 /** Whether `owner` has proved control for `nonce` with prove_control. */
 export async function hasProof(registry: RegistryClient, owner: string, nonce: Uint8Array): Promise<boolean> {
-  const { result } = await registry.has_proof({ owner, nonce });
+  const { result } = await whileBusy(() => registry.has_proof({ owner, nonce }));
   return result;
 }
 
@@ -31,7 +32,7 @@ export function hasOnchainProof(registry: RegistryClient, challenge: OwnershipCh
 /** The exchange registered under `id`, or null when none is. */
 export async function getVasp(registry: RegistryClient, id: string): Promise<Vasp | null> {
   try {
-    const { result } = await registry.get_vasp({ id });
+    const { result } = await whileBusy(() => registry.get_vasp({ id }));
     if (result.isOk()) return result.unwrap();
     if (result.unwrapErr().message === "UnknownVasp") return null;
     throw new Error(`The registry answered ${result.unwrapErr().message} for exchange ${id}`);
@@ -44,7 +45,7 @@ export async function getVasp(registry: RegistryClient, id: string): Promise<Vas
 /** The transfer committed under `transferId`, or null when none is. */
 export async function getTransfer(registry: RegistryClient, transferId: bigint | string): Promise<TransferRecord | null> {
   try {
-    const { result } = await registry.get_transfer({ transfer_id: BigInt(transferId) });
+    const { result } = await whileBusy(() => registry.get_transfer({ transfer_id: BigInt(transferId) }));
     if (result.isOk()) return result.unwrap();
     if (result.unwrapErr().message === "NotFound") return null;
     throw new Error(`The registry answered ${result.unwrapErr().message} for transfer ${transferId}`);
@@ -56,7 +57,7 @@ export async function getTransfer(registry: RegistryClient, transferId: bigint |
 
 /** Whether the receiving exchange accepted the transfer on-chain, so the sender may pay. */
 export async function isCleared(registry: RegistryClient, transferId: bigint | string): Promise<boolean> {
-  const { result } = await registry.is_cleared({ transfer_id: BigInt(transferId) });
+  const { result } = await whileBusy(() => registry.is_cleared({ transfer_id: BigInt(transferId) }));
   return result;
 }
 

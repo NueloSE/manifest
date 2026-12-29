@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { Account, Asset, Keypair, Networks, Transaction, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Account, Asset, Keypair, Networks, Operation, Transaction, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
   attachProveControlSignature,
   buildProveControlEntry,
+  isBusyRpc,
   proveControlArgs,
   proveControlInvocation,
+  RpcBusyError,
   sha256,
   signAuthEntryPreimage,
   SEND_ATTEMPTS,
   submitProveControl,
   submitTransaction,
   verifyAuthEntrySignature,
+  whileBusy,
   type AuthEntryKind,
 } from "../src/index.ts";
 
@@ -125,23 +128,37 @@ function sendResponse(outcome: SendOutcome) {
   return { status: "ERROR", hash: "ab".repeat(32), errorResult };
 }
 
+/** What testnet's RPC answered on 29 Dec 2026 while overloaded: a JSON-RPC error object, not an Error. */
+const queueFull = { code: -32004, message: "preflight queue full; retry later" };
+
+/** How many times each read-only call answers "busy" before it answers. */
+type BusyAnswers = { account?: number; prepare?: number; poll?: number };
+
 /**
  * An RPC server that answers each send with the next of `sends` (the last
  * one repeats), and counts the sequence number up as transactions land.
  */
-function fakeServer(outcome: { send?: SendOutcome; sends?: SendOutcome[]; poll?: string } = {}) {
+function fakeServer(outcome: { send?: SendOutcome; sends?: SendOutcome[]; poll?: string; busy?: BusyAnswers } = {}) {
   const sends = outcome.sends ?? [outcome.send ?? "PENDING"];
-  const seen: { prepared?: Transaction; sent?: Transaction; sentAll: Transaction[]; accountReads: number } = {
-    sentAll: [],
+  const busy = { account: 0, prepare: 0, poll: 0, ...outcome.busy };
+  const seen = {
+    prepared: undefined as Transaction | undefined,
+    sent: undefined as Transaction | undefined,
+    sentAll: [] as Transaction[],
     accountReads: 0,
+    prepares: 0,
+    polls: 0,
   };
   let sequence = 100n;
   const server = {
     getAccount: async (address: string) => {
       seen.accountReads++;
+      if (seen.accountReads <= busy.account) throw queueFull;
       return new Account(address, String(sequence));
     },
     prepareTransaction: async (tx: Transaction) => {
+      seen.prepares++;
+      if (seen.prepares <= busy.prepare) throw queueFull;
       seen.prepared = tx;
       return tx;
     },
@@ -152,7 +169,11 @@ function fakeServer(outcome: { send?: SendOutcome; sends?: SendOutcome[]; poll?:
       sequence++;
       return sendResponse(sends[Math.min(seen.sentAll.length - 1, sends.length - 1)]!);
     },
-    pollTransaction: async () => ({ status: outcome.poll ?? rpc.Api.GetTransactionStatus.SUCCESS, ledger: 4242 }),
+    pollTransaction: async () => {
+      seen.polls++;
+      if (seen.polls <= busy.poll) throw queueFull;
+      return { status: outcome.poll ?? rpc.Api.GetTransactionStatus.SUCCESS, ledger: 4242 };
+    },
   } as unknown as rpc.Server;
   return { server, seen };
 }
@@ -239,5 +260,89 @@ describe("submitTransaction", () => {
     const { server, seen } = fakeServer({ sends: ["ERROR", "PENDING"] });
     await expect(send(server)).rejects.toThrow(/refused the transaction: ERROR/);
     expect(seen.sentAll).toHaveLength(1);
+  });
+});
+
+describe("a busy RPC", () => {
+  it("is recognized from testnet's answer and from a gateway's 429 or 503", () => {
+    expect(isBusyRpc(queueFull)).toBe(true);
+    expect(isBusyRpc({ response: { status: 429 } })).toBe(true);
+    expect(isBusyRpc({ response: { status: 503 } })).toBe(true);
+    expect(isBusyRpc(new Error("Too Many Requests"))).toBe(true);
+    expect(isBusyRpc(new RpcBusyError())).toBe(true);
+  });
+
+  it("isn't confused with a failure that asking again won't fix", () => {
+    expect(isBusyRpc(new Error("simulation failed: HostError: Error(Contract, #3)"))).toBe(false);
+    expect(isBusyRpc({ code: -32602, message: "invalid params" })).toBe(false);
+    expect(isBusyRpc({ response: { status: 500 } })).toBe(false);
+    expect(isBusyRpc("retry later")).toBe(false);
+    expect(isBusyRpc(null)).toBe(false);
+  });
+});
+
+describe("whileBusy", () => {
+  /** A call that answers busy `times` times, then "done". */
+  function busyFor(times: number, failure: unknown = queueFull) {
+    let calls = 0;
+    const call = async () => {
+      calls++;
+      if (calls <= times) throw failure;
+      return "done";
+    };
+    return { call, calls: () => calls };
+  }
+
+  it("asks again while the RPC is busy, then returns the answer", async () => {
+    const answer = busyFor(2);
+    await expect(whileBusy(answer.call, 0)).resolves.toBe("done");
+    expect(answer.calls()).toBe(3);
+  });
+
+  it(`gives up with RpcBusyError after ${SEND_ATTEMPTS} busy answers`, async () => {
+    const answer = busyFor(Infinity);
+    await expect(whileBusy(answer.call, 0)).rejects.toBeInstanceOf(RpcBusyError);
+    expect(answer.calls()).toBe(SEND_ATTEMPTS);
+  });
+
+  it("passes any other failure on at once", async () => {
+    const failure = new Error("simulation failed: HostError: Error(Contract, #1)");
+    const answer = busyFor(1, failure);
+    await expect(whileBusy(answer.call, 0)).rejects.toBe(failure);
+    expect(answer.calls()).toBe(1);
+  });
+
+  it("doesn't ask again when an inner call already gave up", async () => {
+    const inner = busyFor(Infinity);
+    await expect(whileBusy(() => whileBusy(inner.call, 0), 0)).rejects.toBeInstanceOf(RpcBusyError);
+    expect(inner.calls()).toBe(SEND_ATTEMPTS);
+  });
+});
+
+describe("submitTransaction on a busy RPC", () => {
+  const source = Keypair.random();
+  const contractCall = Operation.invokeContractFunction({ contract: contractId, function: "has_proof", args: [] });
+  const send = (server: rpc.Server) =>
+    submitTransaction({ server, source, networkPassphrase, operations: [contractCall], retryDelayMs: 0 });
+
+  it("asks again before the send, and sends once", async () => {
+    const { server, seen } = fakeServer({ busy: { account: 2, prepare: 2, poll: 2 } });
+    await expect(send(server)).resolves.toEqual({ hash: "ab".repeat(32), ledger: 4242 });
+    expect(seen.accountReads).toBe(3);
+    expect(seen.prepares).toBe(3);
+    expect(seen.polls).toBe(3);
+    expect(seen.sentAll).toHaveLength(1);
+  });
+
+  it("never sends again while waiting for the result", async () => {
+    const { server, seen } = fakeServer({ busy: { poll: Infinity } });
+    await expect(send(server)).rejects.toBeInstanceOf(RpcBusyError);
+    expect(seen.sentAll).toHaveLength(1);
+  });
+
+  it("sends nothing when the simulation stays busy", async () => {
+    const { server, seen } = fakeServer({ busy: { prepare: Infinity } });
+    await expect(send(server)).rejects.toBeInstanceOf(RpcBusyError);
+    expect(seen.sentAll).toHaveLength(0);
   });
 });

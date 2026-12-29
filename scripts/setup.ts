@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { Asset, Contract, Keypair, Operation, StrKey, rpc, xdr } from "@stellar/stellar-sdk";
 import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
-import { RegistryClient, bytesToBase64, bytesToHex, sha256, submitTransaction, testnet } from "@manifest/sdk";
+import { RegistryClient, bytesToBase64, bytesToHex, sha256, submitTransaction, testnet, whileBusy } from "@manifest/sdk";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // --settings=PATH writes the settings elsewhere, such as for a deployment
@@ -152,7 +152,7 @@ function explorer(kind: "tx" | "contract", id: string): string {
 
 async function accountExists(address: string): Promise<boolean> {
   const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }));
-  return (await server.getLedgerEntries(key)).entries.length > 0;
+  return (await whileBusy(() => server.getLedgerEntries(key))).entries.length > 0;
 }
 
 /** Funds an account with Friendbot unless it exists. Returns whether it funded it. */
@@ -175,7 +175,7 @@ async function fund(keypair: Keypair): Promise<boolean> {
 async function ensureRegistry(env: EnvFile, admin: Keypair): Promise<string> {
   const saved = env.get("MANIFEST_REGISTRY_CONTRACT_ID");
   if (saved && StrKey.isValidContract(saved) && (await contractExists(saved))) {
-    const { result: registryAdmin } = await client(saved).admin();
+    const { result: registryAdmin } = await whileBusy(() => client(saved).admin());
     if (registryAdmin !== admin.publicKey()) {
       throw new SetupError(`Registry ${saved} has another admin. Run \`npm run setup -- --fresh\` to start over.`);
     }
@@ -217,13 +217,13 @@ async function ensureRegistry(env: EnvFile, admin: Keypair): Promise<string> {
 }
 
 async function contractExists(contractId: string): Promise<boolean> {
-  return (await server.getLedgerEntries(new Contract(contractId).getFootprint())).entries.length > 0;
+  return (await whileBusy(() => server.getLedgerEntries(new Contract(contractId).getFootprint()))).entries.length > 0;
 }
 
 async function codeExists(wasmHashHex: string): Promise<boolean> {
   const hash = Uint8Array.from(wasmHashHex.match(/../g)!.map((byte) => parseInt(byte, 16)));
   const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
-  return (await server.getLedgerEntries(key)).entries.length > 0;
+  return (await whileBusy(() => server.getLedgerEntries(key))).entries.length > 0;
 }
 
 function signer(keypair: Keypair) {
@@ -248,7 +248,8 @@ async function ensureVasp(admin: RegistryClient, id: string, exchange: Keypair, 
     if (existing.admin !== exchange.publicKey()) throw new SetupError(`${id} is registered with another admin.`);
     return;
   }
-  const tx = await admin.register_vasp({ id, admin: exchange.publicKey(), home_domain: homeDomain });
+  // Building the call only simulates it, so it can be asked again; the send can't.
+  const tx = await whileBusy(() => admin.register_vasp({ id, admin: exchange.publicKey(), home_domain: homeDomain }));
   const sent = await tx.signAndSend();
   sent.result.unwrap();
   console.log(`     Registered ${id} (home domain ${homeDomain}): ${explorer("tx", txHash(sent))}`);
@@ -256,7 +257,7 @@ async function ensureVasp(admin: RegistryClient, id: string, exchange: Keypair, 
 
 async function getVasp(registry: RegistryClient, id: string) {
   try {
-    const { result } = await registry.get_vasp({ id });
+    const { result } = await whileBusy(() => registry.get_vasp({ id }));
     return result.isOk() ? result.unwrap() : null;
   } catch (error) {
     // Error #3 is UnknownVasp: nothing is registered under this ID yet.
@@ -267,12 +268,12 @@ async function getVasp(registry: RegistryClient, id: string) {
 
 async function ensureLinked(registryId: string, id: string, exchange: Keypair): Promise<void> {
   const registry = client(registryId, exchange);
-  const { result: linkedTo } = await registry.vasp_of({ account: exchange.publicKey() });
+  const { result: linkedTo } = await whileBusy(() => registry.vasp_of({ account: exchange.publicKey() }));
   if (linkedTo === id) return;
   if (linkedTo) throw new SetupError(`${exchange.publicKey()} is already linked to ${linkedTo}.`);
   // The exchange's admin and the account are the same key here, and it's
   // also the transaction's source, so one signature covers both.
-  const tx = await registry.add_account({ vasp_id: id, account: exchange.publicKey() });
+  const tx = await whileBusy(() => registry.add_account({ vasp_id: id, account: exchange.publicKey() }));
   const sent = await tx.signAndSend();
   sent.result.unwrap();
   console.log(`     ${id} linked its account: ${explorer("tx", txHash(sent))}`);
@@ -350,7 +351,7 @@ async function trustlineBalance(address: string, asset: Asset): Promise<bigint |
   const key = xdr.LedgerKey.trustline(
     new xdr.LedgerKeyTrustLine({ accountId: Keypair.fromPublicKey(address).xdrAccountId(), asset: asset.toTrustLineXdrObject() }),
   );
-  const [entry] = (await server.getLedgerEntries(key)).entries;
+  const [entry] = (await whileBusy(() => server.getLedgerEntries(key))).entries;
   if (!entry) return null;
   if (entry.val.type !== "trustline") throw new SetupError(`Unexpected ledger entry for ${address}'s trustline`);
   return BigInt(entry.val.value.balance);

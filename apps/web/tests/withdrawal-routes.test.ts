@@ -14,6 +14,7 @@ import {
   createSoftwarePasskey,
   newBoxSecretKey,
   passkeyChallenge,
+  RpcBusyError,
   signAuthEntryPreimage,
   signSep53Message,
   verifyAuthEntrySignature,
@@ -332,6 +333,35 @@ describe("POST /api/proofs/submit (on-chain)", () => {
     const retried = await submitRoute(post({ transferId: withdrawal.id, signature }));
     expect(retried.status).toBe(200);
     expect(chain.submitProveControl).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers 503 in plain words while Stellar testnet's RPC is busy, and lets the customer retry", async () => {
+    const owner = Keypair.random();
+    const withdrawal = await startWithdrawal("1500", owner.publicKey());
+    const issued = await challengeFor(withdrawal.id);
+    const signature = signAuthEntryPreimage(owner, issued.authEntry.preimageXdr);
+    chain.submitProveControl.mockRejectedValueOnce(new RpcBusyError());
+
+    const busy = await submitRoute(post({ transferId: withdrawal.id, signature }));
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toEqual({
+      code: "network_busy",
+      error: "Stellar testnet is busy right now. Try again in a moment.",
+    });
+
+    const retried = await submitRoute(post({ transferId: withdrawal.id, signature }));
+    expect(retried.status).toBe(200);
+  });
+
+  it("answers 503, not 500, when a busy RPC's raw answer reaches a route", async () => {
+    const owner = Keypair.random();
+    const withdrawal = await startWithdrawal("1500", owner.publicKey());
+    // What testnet's RPC threw on 29 Dec 2026: a JSON-RPC error object, not an Error.
+    chain.latestLedger.mockRejectedValueOnce({ code: -32004, message: "preflight queue full; retry later" });
+
+    const res = await challengeRoute(post({ transferId: withdrawal.id }));
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("network_busy");
   });
 
   it("explains when the proof is already on-chain", async () => {
