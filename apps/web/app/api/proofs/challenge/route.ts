@@ -2,7 +2,8 @@
 // prove_control authorization entry, both tied to the same nonce.
 
 import { ApiError, readJsonObject, respond, transferIdFrom } from "@/lib/server/http";
-import { issueChallenge, services } from "@/lib/server/withdrawals";
+import { issueChallenge } from "@/lib/server/withdrawals";
+import { services } from "@/lib/server/services";
 
 export async function POST(request: Request) {
   return respond(async () => {

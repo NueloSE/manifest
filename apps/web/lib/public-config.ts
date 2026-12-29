@@ -9,6 +9,8 @@ export type PublicConfig =
       registryId: string;
       /** Exchange A: its registry ID and its Stellar account. */
       exchange: { id: string; account: string };
+      /** Exchange B, which receives transfers from Exchange A in story 2. */
+      exchangeB: { id: string; account: string };
       /** The demo customer's wallet, or null when this server has no demo wallet. */
       demoWallet: { address: string } | null;
       demoeur: { code: string; issuer: string };

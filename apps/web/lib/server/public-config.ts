@@ -13,6 +13,7 @@ export function publicConfig(): PublicConfig {
       networkPassphrase: config.networkPassphrase,
       registryId: config.registryId,
       exchange: { id: config.exchangeA.id, account: config.exchangeA.keypair.publicKey() },
+      exchangeB: { id: config.exchangeB.id, account: config.exchangeB.keypair.publicKey() },
       demoWallet: config.demoAna ? { address: config.demoAna.publicKey() } : null,
       // DEMOEUR is a credit asset, so it always has an issuer.
       demoeur: { code: config.demoeur.getCode(), issuer: config.demoeur.getIssuer()! },

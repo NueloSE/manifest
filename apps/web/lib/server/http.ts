@@ -53,3 +53,25 @@ export async function respond(work: () => Promise<unknown>, status = 200): Promi
     );
   }
 }
+
+/** Reads a registry ID from a route parameter, such as exchange_b. */
+export function vaspIdFrom(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z0-9_]{1,32}$/.test(value)) {
+    throw new ApiError(400, "bad_request", "That isn't an exchange's registry ID, such as exchange_b.");
+  }
+  return value;
+}
+
+/**
+ * Turns a failed Stellar call into a message a person can act on. Known
+ * contract errors get their own words; anything else is logged and named.
+ */
+export function failedOnStellar(what: string, error: unknown, known: Record<number, ApiError> = {}): ApiError {
+  const detail = error instanceof Error ? error.message : String(error);
+  for (const [code, apiError] of Object.entries(known)) {
+    if (new RegExp(`Error\\(Contract, #${code}\\)`).test(detail)) return apiError;
+  }
+  console.error(`The ${what} failed:`, error);
+  const reason = detail.split("\n")[0]!.slice(0, 200);
+  return new ApiError(502, "network", `Stellar testnet didn't accept the ${what} (${reason}). Try again.`);
+}

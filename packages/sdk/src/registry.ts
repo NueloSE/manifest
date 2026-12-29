@@ -2,7 +2,7 @@
 // so it needs no keys and costs nothing.
 
 import { challengeNonce, type OwnershipChallenge } from "./challenge.ts";
-import type { Client as RegistryClient } from "./generated/registry/index.ts";
+import type { Client as RegistryClient, TransferRecord, Vasp } from "./generated/registry/index.ts";
 
 /**
  * The registry ID of the exchange that `account` belongs to, or null when no
@@ -26,4 +26,42 @@ export async function hasProof(registry: RegistryClient, owner: string, nonce: U
  */
 export function hasOnchainProof(registry: RegistryClient, challenge: OwnershipChallenge): Promise<boolean> {
   return hasProof(registry, challenge.owner, challengeNonce(challenge));
+}
+
+/** The exchange registered under `id`, or null when none is. */
+export async function getVasp(registry: RegistryClient, id: string): Promise<Vasp | null> {
+  try {
+    const { result } = await registry.get_vasp({ id });
+    if (result.isOk()) return result.unwrap();
+    if (result.unwrapErr().message === "UnknownVasp") return null;
+    throw new Error(`The registry answered ${result.unwrapErr().message} for exchange ${id}`);
+  } catch (error) {
+    if (isContractError(error, 3)) return null; // UnknownVasp
+    throw error;
+  }
+}
+
+/** The transfer committed under `transferId`, or null when none is. */
+export async function getTransfer(registry: RegistryClient, transferId: bigint | string): Promise<TransferRecord | null> {
+  try {
+    const { result } = await registry.get_transfer({ transfer_id: BigInt(transferId) });
+    if (result.isOk()) return result.unwrap();
+    if (result.unwrapErr().message === "NotFound") return null;
+    throw new Error(`The registry answered ${result.unwrapErr().message} for transfer ${transferId}`);
+  } catch (error) {
+    if (isContractError(error, 1)) return null; // NotFound
+    throw error;
+  }
+}
+
+/** Whether the receiving exchange accepted the transfer on-chain, so the sender may pay. */
+export async function isCleared(registry: RegistryClient, transferId: bigint | string): Promise<boolean> {
+  const { result } = await registry.is_cleared({ transfer_id: BigInt(transferId) });
+  return result;
+}
+
+/** Whether a failed simulation was the contract returning error `code`. */
+export function isContractError(error: unknown, code: number): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return new RegExp(`Error\\(Contract, #${code}\\)`).test(text);
 }

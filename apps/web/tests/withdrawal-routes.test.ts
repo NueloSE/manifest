@@ -10,6 +10,7 @@ import {
   challengeMessage,
   challengeNonce,
   bytesToHex,
+  newBoxSecretKey,
   signAuthEntryPreimage,
   signSep53Message,
   verifyAuthEntrySignature,
@@ -42,6 +43,9 @@ const { GET: configRoute } = await import("@/app/api/config/route");
 
 const registryId = Asset.native().contractId(Networks.TESTNET);
 const exchangeA = Keypair.random();
+const exchangeB = Keypair.random();
+const exchangeABox = newBoxSecretKey();
+const exchangeBBox = newBoxSecretKey();
 const issuer = Keypair.random();
 const ana = Keypair.random();
 const PROVE_TX = "aa".repeat(32);
@@ -54,6 +58,9 @@ beforeEach(() => {
   vi.stubEnv("MANIFEST_DATA_DIR", dataDir);
   vi.stubEnv("MANIFEST_REGISTRY_CONTRACT_ID", registryId);
   vi.stubEnv("EXCHANGE_A_SECRET_KEY", exchangeA.secret());
+  vi.stubEnv("EXCHANGE_B_SECRET_KEY", exchangeB.secret());
+  vi.stubEnv("EXCHANGE_A_BOX_SECRET_KEY", exchangeABox);
+  vi.stubEnv("EXCHANGE_B_BOX_SECRET_KEY", exchangeBBox);
   vi.stubEnv("DEMOEUR_ISSUER", issuer.publicKey());
   vi.stubEnv("DEMO_ANA_SECRET_KEY", ana.secret());
   vi.stubEnv("NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE", Networks.TESTNET);
@@ -423,11 +430,13 @@ describe("GET /api/transfers/[id] and /api/config", () => {
       ready: true,
       registryId,
       exchange: { id: "exchange_a", account: exchangeA.publicKey() },
+      exchangeB: { id: "exchange_b", account: exchangeB.publicKey() },
       demoWallet: { address: ana.publicKey() },
       demoeur: { code: "DEMOEUR", issuer: issuer.publicKey() },
     });
-    expect(text).not.toContain(exchangeA.secret());
-    expect(text).not.toContain(ana.secret());
+    for (const secret of [exchangeA.secret(), exchangeB.secret(), ana.secret(), exchangeABox, exchangeBBox]) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it("says when setup hasn't run", async () => {

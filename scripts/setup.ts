@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   await retrying("DEMOEUR", () => ensureDemoeur(keys));
 
   console.log(`\nDone. Keys are in ${relative(root, envFile)}: git ignores it; never commit or share it.`);
-  console.log("Next: npm run dev, then open http://localhost:3000/ana");
+  console.log("Next: npm run dev, then open http://localhost:3000: story 1 at /ana, story 2 at /exchange-a and /exchange-b");
 }
 
 /** A problem setup can't fix by trying again. */

@@ -38,27 +38,11 @@ import {
   type ProofMethod,
   type Withdrawal,
 } from "@/lib/withdrawal";
-import { getChain, type Chain } from "./chain";
-import { serverConfig, type ServerConfig } from "./config";
 import { ApiError } from "./http";
-import { fileStore, type Store } from "./store";
-
-export interface Services {
-  config: ServerConfig;
-  store: Store;
-  chain: Chain;
-  now: () => Date;
-}
-
-export function services(): Services {
-  const config = serverConfig();
-  return { config, store: fileStore(), chain: getChain(config), now: () => new Date() };
-}
+import { assertNotBusy, randomTransferId, type Services } from "./services";
 
 /** Ledgers a signed authorization entry stays valid: a little over the challenge's 10 minutes at ~5 s a ledger. */
 const ENTRY_VALID_LEDGERS = Math.ceil(CHALLENGE_TTL_SECONDS / 5) + 10;
-/** A proof or payment marked in flight for longer than this is taken to have died with its process. */
-const BUSY_TIMEOUT_MS = 2 * 60 * 1000;
 /** A new account needs a starting balance of at least 1 XLM: €100 at the demo rate. */
 const MIN_NEW_ACCOUNT_CENTS = 100_00;
 
@@ -70,7 +54,7 @@ export function publicView(withdrawal: Withdrawal): Withdrawal {
 }
 
 export async function getWithdrawal(s: Services, id: string): Promise<Withdrawal> {
-  const withdrawal = await s.store.getWithdrawal(id);
+  const withdrawal = await s.store.get("withdrawals", id);
   if (!withdrawal) throw new ApiError(404, "not_found", `There is no withdrawal ${id}.`);
   return withdrawal;
 }
@@ -122,7 +106,7 @@ export async function createWithdrawal(
     status: required ? "waiting_for_proof" : "no_proof_needed",
     payout: payoutFor(cents, asset, !state.exists),
   };
-  await s.store.createWithdrawal(withdrawal);
+  await s.store.create("withdrawals", withdrawal.id, withdrawal);
   return withdrawal;
 }
 
@@ -157,7 +141,7 @@ export async function issueChallenge(s: Services, id: string, kind: AuthEntryKin
   };
 
   // A new challenge replaces any earlier one, which can then no longer be used.
-  await s.store.updateWithdrawal(id, (current) => {
+  await s.store.update("withdrawals", id, (current) => {
     assertWaitingForProof(current);
     return { ...current, challenge: issued };
   });
@@ -178,7 +162,7 @@ export async function verifyMessageProof(s: Services, id: string, signature: str
     if (check.reason === "expired") throw expired();
     throw badSignature();
   }
-  return s.store.updateWithdrawal(id, (current) => {
+  return s.store.update("withdrawals", id, (current) => {
     assertWaitingForProof(current);
     if (current.challenge?.nonce !== issued.nonce) throw replaced();
     return { ...current, status: "proved", proof: { method: "message", signature, at: s.now().toISOString() } };
@@ -218,7 +202,7 @@ export async function submitOnchainProof(s: Services, id: string, signature: str
     await release(s, id);
     throw networkError("proof", error);
   }
-  return s.store.updateWithdrawal(id, (current) => ({
+  return s.store.update("withdrawals", id, (current) => ({
     ...current,
     status: "proved",
     proof: { method: "onchain", txHash: sent.hash, ledger: sent.ledger, at: s.now().toISOString() },
@@ -246,7 +230,7 @@ export async function payWithdrawal(s: Services, id: string): Promise<Withdrawal
     await release(s, id);
     throw networkError("payment", error);
   }
-  return s.store.updateWithdrawal(id, (current) => ({
+  return s.store.update("withdrawals", id, (current) => ({
     ...current,
     status: "paid",
     payout,
@@ -306,17 +290,15 @@ async function claim(
   kind: NonNullable<Withdrawal["busy"]>["kind"],
   check: (current: Withdrawal) => void,
 ): Promise<void> {
-  await s.store.updateWithdrawal(id, (current) => {
+  await s.store.update("withdrawals", id, (current) => {
     check(current);
-    if (current.busy && s.now().getTime() - Date.parse(current.busy.since) < BUSY_TIMEOUT_MS) {
-      throw new ApiError(409, "in_progress", "This step is already on its way to Stellar. Wait a moment, then refresh.");
-    }
+    assertNotBusy(current.busy, s.now());
     return { ...current, busy: { kind, since: s.now().toISOString() } };
   });
 }
 
 async function release(s: Services, id: string): Promise<void> {
-  await s.store.updateWithdrawal(id, (current) => ({ ...current, busy: undefined }));
+  await s.store.update("withdrawals", id, (current) => ({ ...current, busy: undefined }));
 }
 
 function nowSeconds(s: Services): number {
@@ -354,10 +336,4 @@ function networkError(what: "proof" | "payment", error: unknown): ApiError {
   console.error(`The ${what} failed:`, error);
   const reason = detail.split("\n")[0]!.slice(0, 200);
   return new ApiError(502, "network", `Stellar testnet didn't accept the ${what} (${reason}). Try again.`);
-}
-
-/** A random transfer ID: a non-zero u64 in decimal. */
-function randomTransferId(): string {
-  const [value] = crypto.getRandomValues(new BigUint64Array(1));
-  return value ? value.toString() : randomTransferId();
 }

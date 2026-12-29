@@ -3,7 +3,8 @@
 // only challenges this server issued for withdrawals to Ana's wallet.
 
 import { ApiError, readJsonObject, respond, transferIdFrom } from "@/lib/server/http";
-import { demoWalletSign, services } from "@/lib/server/withdrawals";
+import { demoWalletSign } from "@/lib/server/withdrawals";
+import { services } from "@/lib/server/services";
 
 export async function POST(request: Request) {
   return respond(async () => {

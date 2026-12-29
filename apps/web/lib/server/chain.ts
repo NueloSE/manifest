@@ -1,15 +1,31 @@
-// Everything the API routes ask of Stellar, in one place: registry reads,
-// prove_control, account lookups and payments. All of it goes through RPC.
-// Route tests replace this module with a stand-in.
+// Everything the API routes ask of Stellar, in one place: registry reads and
+// writes, account lookups, payments and contract events. All of it goes
+// through RPC. Route tests replace this module with a stand-in.
 
 import "server-only";
-import { Asset, Keypair, Memo, Operation, rpc, xdr } from "@stellar/stellar-sdk";
+import {
+  Asset,
+  FeeBumpTransaction,
+  Keypair,
+  Memo,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
 import {
   RegistryClient,
+  getTransfer,
+  getVasp,
+  isCleared,
   submitProveControl,
   submitTransaction,
   vaspOf,
   type SubmittedTransaction,
+  type TransferRecord,
+  type Vasp,
 } from "@manifest/sdk";
 import type { Payout } from "@/lib/withdrawal";
 import type { ServerConfig } from "./config";
@@ -18,6 +34,28 @@ export interface AccountState {
   exists: boolean;
   /** Whether the account has a DEMOEUR trustline. */
   trustsDemoeur: boolean;
+}
+
+/** A registry event, found by its transfer ID. */
+export interface FoundEvent {
+  txHash: string;
+  ledger: number;
+  at: string;
+  /** The event's data, as native values. */
+  value: unknown;
+}
+
+/** What a successful transaction paid, as Stellar recorded it. */
+export interface PaymentFacts {
+  hash: string;
+  ledger: number;
+  at: string;
+  /** The transaction's source account. */
+  source: string;
+  /** The memo ID in decimal, or null when the memo isn't an ID. */
+  memoId: string | null;
+  /** Each payment operation; `asset` is "XLM" or "CODE:ISSUER". */
+  payments: { from: string; to: string; asset: string; amount: string }[];
 }
 
 export interface Chain {
@@ -31,8 +69,32 @@ export interface Chain {
     nonce: Uint8Array;
     signedEntry: xdr.SorobanAuthorizationEntry;
   }): Promise<SubmittedTransaction>;
-  /** Pays a withdrawal from Exchange A's account, with the transfer ID as memo ID. */
+  /** Pays from Exchange A's account, with the transfer ID as memo ID. */
   pay(params: { destination: string; payout: Payout; memoId: string }): Promise<SubmittedTransaction>;
+
+  getVasp(id: string): Promise<Vasp | null>;
+  /** The registry's record of a transfer, or null before anyone commits it. */
+  getTransfer(transferId: string): Promise<TransferRecord | null>;
+  /** Whether the receiving exchange accepted the transfer. */
+  isCleared(transferId: string): Promise<boolean>;
+  /** Commits a record's hash, as the sending exchange (its admin is the transaction's source). */
+  commit(params: {
+    exchange: Keypair;
+    transferId: string;
+    fromVasp: string;
+    toVasp: string;
+    payloadHash: Uint8Array;
+  }): Promise<SubmittedTransaction>;
+  /** Accepts or rejects a committed transfer, as the receiving exchange. */
+  decide(params: { exchange: Keypair; transferId: string; accept: boolean }): Promise<SubmittedTransaction>;
+  /** A transfer's commit or decision event, searched from `fromLedger` on; null if none is found. */
+  findEvent(
+    name: "transfer_committed" | "transfer_decided",
+    transferId: string,
+    fromLedger: number,
+  ): Promise<FoundEvent | null>;
+  /** A successful transaction's payments and memo; null when there's no such successful transaction. */
+  getPayment(txHash: string): Promise<PaymentFacts | null>;
 }
 
 export function getChain(config: ServerConfig): Chain {
@@ -43,6 +105,22 @@ export function getChain(config: ServerConfig): Chain {
     rpcUrl: config.rpcUrl,
   });
   const exchange = config.exchangeA.keypair;
+
+  /** Calls a registry function in a transaction from `source`, which pays and, as the admin, authorizes it. */
+  function invoke(source: Keypair, fn: "commit" | "decide", args: Record<string, unknown>) {
+    return submitTransaction({
+      server,
+      source,
+      networkPassphrase: config.networkPassphrase,
+      operations: [
+        Operation.invokeContractFunction({
+          contract: config.registryId,
+          function: fn,
+          args: registry.spec.funcArgsToScVals(fn, args),
+        }),
+      ],
+    });
+  }
 
   return {
     vaspOf: (account) => vaspOf(registry, account),
@@ -89,6 +167,76 @@ export function getChain(config: ServerConfig): Chain {
         operations: [operation],
         memo: Memo.id(memoId),
       });
+    },
+
+    getVasp: (id) => getVasp(registry, id),
+    getTransfer: (transferId) => getTransfer(registry, transferId),
+    isCleared: (transferId) => isCleared(registry, transferId),
+
+    commit: ({ exchange: from, transferId, fromVasp, toVasp, payloadHash }) =>
+      invoke(from, "commit", {
+        transfer_id: BigInt(transferId),
+        from_vasp: fromVasp,
+        to_vasp: toVasp,
+        payload_hash: payloadHash,
+      }),
+
+    decide: ({ exchange: to, transferId, accept }) =>
+      invoke(to, "decide", { transfer_id: BigInt(transferId), accept }),
+
+    async findEvent(name, transferId, fromLedger) {
+      // The events' topics: [name, transfer ID] for a decision, plus both
+      // exchanges for a commit. "*" matches any one topic.
+      const topics = [
+        xdr.ScVal.scvSymbol(name).toXDR("base64"),
+        nativeToScVal(BigInt(transferId), { type: "u64" }).toXDR("base64"),
+        ...(name === "transfer_committed" ? ["*", "*"] : []),
+      ];
+      const query = (startLedger: number) =>
+        server.getEvents({
+          startLedger,
+          filters: [{ type: "contract", contractIds: [config.registryId], topics: [topics] }],
+          limit: 5,
+        });
+      let response;
+      try {
+        response = await query(fromLedger);
+      } catch (error) {
+        // RPC keeps a window of recent ledgers; start at its oldest if asked for older.
+        const oldest = /ledger range: (\d+)/.exec(String(error))?.[1];
+        if (!oldest) throw error;
+        response = await query(Number(oldest));
+      }
+      const event = response.events[0];
+      if (!event) return null;
+      return { txHash: event.txHash, ledger: event.ledger, at: event.ledgerClosedAt, value: scValToNative(event.value) };
+    },
+
+    async getPayment(txHash) {
+      const response = await server.getTransaction(txHash);
+      if (response.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
+      const parsed = TransactionBuilder.fromXDR(response.envelopeXdr, config.networkPassphrase);
+      const tx = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
+      const payments = tx.operations.flatMap((op) =>
+        op.type === "payment"
+          ? [
+              {
+                from: op.source ?? tx.source,
+                to: op.destination,
+                asset: op.asset.isNative() ? "XLM" : `${op.asset.getCode()}:${op.asset.getIssuer()}`,
+                amount: op.amount,
+              },
+            ]
+          : [],
+      );
+      return {
+        hash: txHash,
+        ledger: response.ledger,
+        at: new Date(response.createdAt * 1000).toISOString(),
+        source: tx.source,
+        memoId: tx.memo.type === "id" ? String(tx.memo.value) : null,
+        payments,
+      };
     },
   };
 }

@@ -2,7 +2,8 @@
 // and whether the amount needs a proof of ownership.
 
 import { readJsonObject, respond } from "@/lib/server/http";
-import { createWithdrawal, publicView, services } from "@/lib/server/withdrawals";
+import { createWithdrawal, publicView } from "@/lib/server/withdrawals";
+import { services } from "@/lib/server/services";
 
 export async function POST(request: Request) {
   return respond(async () => {
