@@ -8,6 +8,11 @@
 //   Own wallet:  a new wallet (made and funded here, signing as a wallet
 //                would) withdraws €1,500, proves control with a signed
 //                message, and receives test XLM.
+//   Passkey wallet: a new passkey (made here in software, signing as a
+//                browser would) gets a contract wallet from the app. Another
+//                passkey can't prove control of it; its own passkey proves
+//                control on-chain, and the wallet receives DEMOEUR through
+//                DEMOEUR's token contract.
 //
 // Story 2, a transfer between exchanges:
 //   Accepted:    Ana sends €2,000 to Lucas at Exchange B. The record goes
@@ -22,20 +27,33 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FeeBumpTransaction, Keypair, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
+import {
+  Address,
+  BASE_FEE,
+  Contract,
+  FeeBumpTransaction,
+  Keypair,
+  TransactionBuilder,
+  rpc,
+  scValToNative,
+} from "@stellar/stellar-sdk";
 import {
   RegistryClient,
+  bytesToBase64,
   bytesToHex,
+  createSoftwarePasskey,
   getTransfer,
   hasOnchainProof,
   hexToBytes,
   isCleared,
+  passkeyChallenge,
   payloadHash,
   personalDetails,
   signSep53Message,
   testnet,
   vaspOf,
   type OwnershipChallenge,
+  type SoftwarePasskey,
   type TravelRuleRecord,
 } from "@manifest/sdk";
 
@@ -52,7 +70,13 @@ interface Config {
   exchange: { id: string; account: string };
   exchangeB: { id: string; account: string };
   demoWallet: { address: string } | null;
+  demoeur: { code: string; issuer: string; contract: string };
+  passkeyWalletWasmHash: string;
 }
+/** What a wallet sends to prove control: a signature, or a passkey's answer (each field base64). */
+type Signed =
+  | { signature: string }
+  | { passkey: { authenticatorData: string; clientDataJson: string; signature: string } };
 interface Withdrawal {
   id: string;
   status: string;
@@ -104,6 +128,18 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return json;
 }
 
+/** A call that should fail: its status and error code. */
+async function apiRefusal(path: string, body: unknown): Promise<{ status: number; code: string; error: string }> {
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json()) as { code?: string; error?: string };
+  if (res.ok) throw new Error(`${path} should have refused, but answered ${res.status}`);
+  return { status: res.status, code: json.code ?? "", error: json.error ?? "" };
+}
+
 function check(condition: boolean, what: string): asserts condition {
   if (!condition) throw new Error(`Check failed: ${what}`);
   console.log(`  ✓ ${what}`);
@@ -116,17 +152,65 @@ async function transactionOnChain(hash: string) {
   return tx;
 }
 
-/** Reads a payment from the chain: its memo ID, source and first operation. */
+/** Reads a payment from the chain: its memo ID, source and first operation, a payment or a contract call. */
 async function paymentOnChain(hash: string, networkPassphrase: string) {
   const tx = await transactionOnChain(hash);
   const parsed = TransactionBuilder.fromXDR(tx.envelopeXdr, networkPassphrase);
   const inner = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
   const op = inner.operations[0];
+  const call =
+    op?.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? op.func.invokeContract : null;
   return {
     memoId: inner.memo.type === "id" ? String(inner.memo.value) : null,
     source: inner.source,
     payment: op?.type === "payment" ? { to: op.destination, asset: op.asset.code, amount: op.amount } : null,
+    call: call && {
+      contract: Address.fromScAddress(call.contractAddress).toString(),
+      fn: call.functionName.toString(),
+      args: call.args.map((arg) => scValToNative(arg) as unknown),
+    },
     ledger: tx.ledger,
+  };
+}
+
+/** The code a contract runs, as its wasm hash in hex; null when there's no such contract. */
+async function contractCode(address: string): Promise<string | null> {
+  const { entries } = await server.getLedgerEntries(new Contract(address).getFootprint());
+  const data = entries[0]?.val;
+  if (data?.type !== "contractData") return null;
+  const value = data.contractData.val;
+  const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
+  return executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
+}
+
+/** A token balance in stroops, read by simulating balance(holder); `source` only has to exist. */
+async function tokenBalance(token: string, holder: string, source: string, networkPassphrase: string): Promise<bigint> {
+  const tx = new TransactionBuilder(await server.getAccount(source), { fee: BASE_FEE, networkPassphrase })
+    .addOperation(new Contract(token).call("balance", new Address(holder).toScVal()))
+    .setTimeout(30)
+    .build();
+  const simulated = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(simulated) || !simulated.result) {
+    throw new Error(`Couldn't read the balance of ${holder}: ${JSON.stringify(simulated)}`);
+  }
+  return scValToNative(simulated.result.retval) as bigint;
+}
+
+/** An amount such as "1500.0000000" in stroops. */
+function stroops(amount: string): bigint {
+  const [whole, fraction = ""] = amount.split(".");
+  return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+}
+
+/** Signs a challenge's authorization with a passkey, as the browser does: the passkey signs SHA-256 of the preimage. */
+async function passkeySigned(passkey: SoftwarePasskey, issued: Challenge): Promise<Signed> {
+  const assertion = await passkey.sign(passkeyChallenge(issued.authEntry.preimageXdr), base);
+  return {
+    passkey: {
+      authenticatorData: bytesToBase64(assertion.authenticatorData),
+      clientDataJson: bytesToBase64(assertion.clientDataJson),
+      signature: bytesToBase64(assertion.signature),
+    },
   };
 }
 
@@ -136,7 +220,7 @@ async function story1(
   registry: RegistryClient,
   destination: string,
   method: "onchain" | "message",
-  sign: (challenge: Challenge) => Promise<string>,
+  sign: (challenge: Challenge) => Promise<Signed>,
 ) {
   console.log(`\n${label}: withdraw €1,500 to ${destination}`);
   const started = await api<Withdrawal>("/api/withdrawals", { amount: "1500", destination });
@@ -145,10 +229,10 @@ async function story1(
   const issued = await api<Challenge>("/api/proofs/challenge", { transferId: started.id });
   check(issued.challenge.transfer_id === started.id && issued.challenge.owner === destination, "the challenge names this withdrawal and wallet");
 
-  const signature = await sign(issued);
+  const signed = await sign(issued);
   const proved = await api<Withdrawal>(method === "onchain" ? "/api/proofs/submit" : "/api/proofs/verify", {
     transferId: started.id,
-    signature,
+    ...signed,
   });
   check(proved.status === "proved", `proved with the ${method === "onchain" ? "on-chain" : "signed-message"} method`);
   if (method === "onchain") {
@@ -158,7 +242,23 @@ async function story1(
   const paid = await api<Withdrawal>(`/api/transfers/${started.id}/pay`, {});
   const onChain = await paymentOnChain(paid.payment!.txHash, config.networkPassphrase);
   check(paid.status === "paid", `paid ${paid.payout.amount} ${paid.payout.asset}`);
-  check(onChain.memoId === started.id, "the payment's memo ID is the transfer ID");
+  if (destination.startsWith("C")) {
+    // A contract wallet is paid by a call to the token's contract, which can't carry a memo.
+    const call = onChain.call;
+    check(
+      call?.contract === config.demoeur.contract && call.fn === "transfer",
+      "the payment calls transfer on DEMOEUR's token contract",
+    );
+    const [from, to, amount] = call.args;
+    check(
+      from === config.exchange.account && to === destination && amount === stroops(paid.payout.amount),
+      `it moves ${paid.payout.amount} DEMOEUR from Exchange A to the wallet`,
+    );
+    const balance = await tokenBalance(config.demoeur.contract, destination, config.exchange.account, config.networkPassphrase);
+    check(balance === stroops(paid.payout.amount), `the wallet holds ${paid.payout.amount} DEMOEUR`);
+  } else {
+    check(onChain.memoId === started.id, "the payment's memo ID is the transfer ID");
+  }
 
   return {
     transferId: started.id,
@@ -277,19 +377,47 @@ async function main() {
 
   // Ana's key stays on the server, which signs as her demo wallet.
   const demoWallet = config.demoWallet.address;
-  const demo = await story1("Demo wallet", config, registry, demoWallet, "onchain", async (issued) => {
-    const { signature } = await api<{ signature: string }>("/api/demo/wallet/sign", {
+  const demo = await story1("Demo wallet", config, registry, demoWallet, "onchain", async (issued) =>
+    api<{ signature: string }>("/api/demo/wallet/sign", {
       transferId: issued.challenge.transfer_id,
       method: "onchain",
-    });
-    return signature;
-  });
+    }),
+  );
 
   // A visitor's own wallet: a new key that signs here, as a wallet app would.
   const own = Keypair.random();
   await server.fundAddress(own.publicKey());
-  const ownWallet = await story1("Own wallet", config, registry, own.publicKey(), "message", async (issued) =>
-    signSep53Message(own, issued.message!),
+  const ownWallet = await story1("Own wallet", config, registry, own.publicKey(), "message", async (issued) => ({
+    signature: signSep53Message(own, issued.message!),
+  }));
+
+  // A passkey wallet: a contract account that one passkey controls. The
+  // passkey is made here in software and signs as a browser would.
+  console.log("\nPasskey wallet: make a passkey and its wallet");
+  const passkey = await createSoftwarePasskey();
+  const publicKey = bytesToHex(passkey.publicKey);
+  const made = await api<{ address: string; txHash: string | null }>("/api/passkey-wallets", { publicKey });
+  check(made.txHash !== null, `Exchange A put the wallet on Stellar: ${made.address}`);
+  check((await contractCode(made.address)) === config.passkeyWalletWasmHash, "the wallet runs the passkey wallet's code");
+  const again = await api<{ address: string; txHash: string | null }>("/api/passkey-wallets", { publicKey });
+  check(again.address === made.address && again.txHash === null, "the same passkey always gets the same wallet");
+
+  // Another passkey signs a challenge for this wallet: the wallet's own
+  // contract refuses it when the network simulates the proof.
+  const attempt = await api<Withdrawal>("/api/withdrawals", { amount: "1500", destination: made.address });
+  const attemptChallenge = await api<Challenge>("/api/proofs/challenge", { transferId: attempt.id });
+  const stranger = await createSoftwarePasskey();
+  const refusal = await apiRefusal("/api/proofs/submit", {
+    transferId: attempt.id,
+    ...(await passkeySigned(stranger, attemptChallenge)),
+  });
+  check(
+    refusal.status === 422 && refusal.code === "wallet_cannot_authorize",
+    "the wallet's contract refuses a signature from another passkey",
+  );
+
+  const passkeyWallet = await story1("Passkey wallet", config, registry, made.address, "onchain", (issued) =>
+    passkeySigned(passkey, issued),
   );
 
   const accepted = await story2("Accepted", config, registry, {
@@ -309,7 +437,7 @@ async function main() {
     ranAt: new Date().toISOString(),
     network: "testnet",
     registry: config.registryId,
-    story1: { demoWallet: demo, ownWallet },
+    story1: { demoWallet: demo, ownWallet, passkeyWallet: { ...passkeyWallet, walletTx: made.txHash } },
     story2: { accepted, rejected },
   };
   mkdirSync(dirname(output), { recursive: true });

@@ -95,6 +95,22 @@ export function proofRequired(cents: number): boolean {
   return cents > PROOF_THRESHOLD_EUR * 100;
 }
 
+/**
+ * Whether an address is a contract (C...) account, such as a passkey wallet.
+ * The server checks the checksum when a withdrawal starts; this only tells
+ * the two kinds apart, so the page needn't load the Stellar SDK for it.
+ */
+export function isContractAddress(address: string): boolean {
+  return /^C[A-Z2-7]{55}$/.test(address);
+}
+
+/** A Stellar amount such as "1500.0000000" in stroops (10^-7 units). Throws for anything else. */
+export function amountToStroops(amount: string): bigint {
+  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
+  if (!match) throw new TypeError(`Not a Stellar amount: ${amount}`);
+  return BigInt(match[1]!) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0"));
+}
+
 /** Stroops (10^-7 units) as a Stellar amount string with 7 decimals. */
 function stroopsToAmount(stroops: bigint): string {
   const whole = stroops / 10_000_000n;

@@ -16,7 +16,12 @@ export function publicConfig(): PublicConfig {
       exchangeB: { id: config.exchangeB.id, account: config.exchangeB.keypair.publicKey() },
       demoWallet: config.demoAna ? { address: config.demoAna.publicKey() } : null,
       // DEMOEUR is a credit asset, so it always has an issuer.
-      demoeur: { code: config.demoeur.getCode(), issuer: config.demoeur.getIssuer()! },
+      demoeur: {
+        code: config.demoeur.getCode(),
+        issuer: config.demoeur.getIssuer()!,
+        contract: config.demoeur.contractId(config.networkPassphrase),
+      },
+      passkeyWalletWasmHash: config.passkeyWalletWasmHash,
       proofThresholdEur: PROOF_THRESHOLD_EUR,
     };
   } catch (error) {

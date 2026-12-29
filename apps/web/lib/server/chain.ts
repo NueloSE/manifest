@@ -19,9 +19,11 @@ import {
 import {
   RegistryClient,
   bytesToHex,
+  deployPasskeyWallet,
   getTransfer,
   getVasp,
   isCleared,
+  passkeyWalletAddress,
   submitProveControl,
   submitTransaction,
   vaspOf,
@@ -29,7 +31,7 @@ import {
   type TransferRecord,
   type Vasp,
 } from "@manifest/sdk";
-import type { Payout } from "@/lib/withdrawal";
+import { amountToStroops, type Payout } from "@/lib/withdrawal";
 import type { ServerConfig } from "./config";
 
 export interface AccountState {
@@ -73,6 +75,19 @@ export interface Chain {
   }): Promise<SubmittedTransaction>;
   /** Pays from Exchange A's account, with the transfer ID as memo ID. */
   pay(params: { destination: string; payout: Payout; memoId: string }): Promise<SubmittedTransaction>;
+  /**
+   * Pays DEMOEUR from Exchange A's account to a contract (C...) wallet,
+   * through DEMOEUR's token contract. A contract call can't carry a memo.
+   */
+  payContract(params: { destination: string; amount: string }): Promise<SubmittedTransaction>;
+  /** Whether a contract is deployed at a C address, and the hash of the wasm it runs (null for other code). */
+  contractCode(address: string): Promise<{ exists: boolean; wasmHash: string | null }>;
+  /**
+   * Deploys the passkey wallet for this public key, unless it's there.
+   * Exchange A pays the fee and gets no say over the wallet. `tx` is null
+   * when the wallet was already deployed.
+   */
+  deployPasskeyWallet(publicKey: Uint8Array): Promise<{ address: string; tx: SubmittedTransaction | null }>;
 
   getVasp(id: string): Promise<Vasp | null>;
   /** The registry's record of a transfer, or null before anyone commits it. */
@@ -109,6 +124,17 @@ export function getChain(config: ServerConfig): Chain {
     rpcUrl: config.rpcUrl,
   });
   const exchange = config.exchangeA.keypair;
+
+  /** Whether a contract is deployed at `contractId`, and the hash of the wasm its instance entry names. */
+  async function contractCode(contractId: string): Promise<{ exists: boolean; wasmHash: string | null }> {
+    const { entries } = await server.getLedgerEntries(new Contract(contractId).getFootprint());
+    const data = entries[0]?.val;
+    if (data?.type !== "contractData") return { exists: false, wasmHash: null };
+    const value = data.contractData.val;
+    const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
+    const wasmHash = executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
+    return { exists: true, wasmHash };
+  }
 
   /** Calls a registry function in a transaction from `source`, which pays and, as the admin, authorizes it. */
   function invoke(source: Keypair, fn: "commit" | "decide", args: Record<string, unknown>) {
@@ -171,6 +197,50 @@ export function getChain(config: ServerConfig): Chain {
         operations: [operation],
         memo: Memo.id(memoId),
       });
+    },
+
+    payContract({ destination, amount }) {
+      return submitTransaction({
+        server,
+        source: exchange,
+        networkPassphrase: config.networkPassphrase,
+        operations: [
+          Operation.invokeContractFunction({
+            contract: config.demoeur.contractId(config.networkPassphrase),
+            function: "transfer",
+            args: [
+              nativeToScVal(exchange.publicKey(), { type: "address" }),
+              nativeToScVal(destination, { type: "address" }),
+              nativeToScVal(amountToStroops(amount), { type: "i128" }),
+            ],
+          }),
+        ],
+      });
+    },
+
+    contractCode,
+
+    async deployPasskeyWallet(publicKey) {
+      const address = passkeyWalletAddress({
+        deployer: exchange.publicKey(),
+        publicKey,
+        networkPassphrase: config.networkPassphrase,
+      });
+      if ((await contractCode(address)).exists) return { address, tx: null };
+      try {
+        const sent = await deployPasskeyWallet({
+          server,
+          source: exchange,
+          networkPassphrase: config.networkPassphrase,
+          wasmHash: config.passkeyWalletWasmHash,
+          publicKey,
+        });
+        return { address, tx: { hash: sent.hash, ledger: sent.ledger } };
+      } catch (error) {
+        // Two requests for the same key: the other one deployed it first.
+        if ((await contractCode(address)).exists) return { address, tx: null };
+        throw error;
+      }
     },
 
     getVasp: (id) => getVasp(registry, id),
@@ -244,17 +314,13 @@ export function getChain(config: ServerConfig): Chain {
     },
 
     async registryInfo() {
-      const [{ result: admin }, { entries }] = await Promise.all([
+      const [{ result: admin }, code] = await Promise.all([
         registry.admin(),
         // The contract's instance entry names the code it runs by the code's SHA-256.
-        server.getLedgerEntries(new Contract(config.registryId).getFootprint()),
+        contractCode(config.registryId),
       ]);
-      const data = entries[0]?.val;
-      if (data?.type !== "contractData") throw new Error(`Stellar has no contract ${config.registryId}`);
-      const value = data.contractData.val;
-      const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
-      const wasmHash = executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
-      return { admin, wasmHash };
+      if (!code.exists) throw new Error(`Stellar has no contract ${config.registryId}`);
+      return { admin, wasmHash: code.wasmHash };
     },
   };
 }

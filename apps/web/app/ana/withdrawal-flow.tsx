@@ -3,10 +3,11 @@
 // Story 1 in the browser: Ana withdraws from Exchange A to a wallet she holds.
 // Choose the wallet and amount, prove the wallet is yours if the amount is
 // above €1,000, then Exchange A pays. Each step calls this app's API; signing
-// happens in the visitor's wallet, or on the server for the demo wallet.
+// happens in the visitor's wallet or passkey, or on the server for the demo
+// wallet.
 
-import { Check, ChevronRight, Info, Loader2, Scale, ShieldCheck, Wallet } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Check, ChevronRight, Info, KeyRound, Loader2, Scale, ShieldCheck, Wallet } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
@@ -16,6 +17,21 @@ import { TextLink } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { RequestError, getJson, postJson } from "@/lib/api";
 import { formatAssetAmount, formatEuros, formatWholeEuros, truncateMiddle } from "@/lib/format";
+import {
+  createPasskey,
+  isPasskeyCancel,
+  noSavedPasskeyWallets,
+  passkeyChallengeFor,
+  passkeyErrorText,
+  passkeysSupported,
+  preloadPasskeyCode,
+  savePasskeyWallet,
+  savedPasskeyWallets,
+  signWithPasskey,
+  subscribeToPasskeyWallets,
+  toHex,
+  type PasskeyAnswer,
+} from "@/lib/passkey";
 import type { ReadyConfig } from "@/lib/public-config";
 import { connectWallet, errorText, isUserRejection, walletSignAuthEntry, walletSignMessage } from "@/lib/wallet";
 import {
@@ -24,6 +40,7 @@ import {
   MAX_WITHDRAWAL_EUR,
   PROOF_THRESHOLD_EUR,
   centsToEuros,
+  isContractAddress,
   parseEuroCents,
   proofRequired,
   type IssuedChallenge,
@@ -34,14 +51,27 @@ import {
 /** A withdrawal picked up from the URL's ?transfer=, or the ID that wasn't found. */
 export type Resume = { withdrawal: Withdrawal } | { missing: string } | null;
 
-type WalletChoice = "demo" | "own";
+type WalletChoice = "demo" | "own" | "passkey";
 
 /** What the page is waiting for. */
-type Step = "idle" | "connecting" | "creating" | "challenge" | "signing" | "submitting" | "verifying" | "paying";
+type Step =
+  | "idle"
+  | "connecting"
+  | "passkey"
+  | "deploying"
+  | "creating"
+  | "challenge"
+  | "signing"
+  | "submitting"
+  | "verifying"
+  | "paying";
+
+/** What a wallet sends to prove it: a signature, or a passkey's answer. */
+type Signed = { signature: string } | { passkey: PasskeyAnswer };
 
 interface Problem {
   /** The part of the flow it belongs to, which is also what Try again repeats. */
-  where: "connect" | "create" | "prove" | "pay";
+  where: "connect" | "passkey" | "create" | "prove" | "pay";
   title: string;
   message: string;
   /** A choice the person made, such as cancelling in the wallet: shown calmly, not as an error. */
@@ -55,9 +85,12 @@ const AMOUNT_RULE = `Enter an amount from €0.01 to ${formatWholeEuros(MAX_WITH
 export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume: Resume }) {
   const demoAddress = config.demoWallet?.address ?? null;
   const resumed = resume !== null && "withdrawal" in resume ? resume.withdrawal : null;
+  const isDemo = (address: string) => address === demoAddress;
+  const kindOf = (address: string): WalletChoice =>
+    isDemo(address) ? "demo" : isContractAddress(address) ? "passkey" : "own";
 
   const [choice, setChoice] = useState<WalletChoice>(() =>
-    resumed ? (resumed.destination === demoAddress ? "demo" : "own") : demoAddress ? "demo" : "own",
+    resumed ? kindOf(resumed.destination) : demoAddress ? "demo" : "own",
   );
   const [ownAddress, setOwnAddress] = useState<string | null>(null);
   const [amount, setAmount] = useState("1500");
@@ -68,29 +101,55 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
   const [chosenMethod, setChosenMethod] = useState<ProofMethod>("onchain");
   const [step, setStep] = useState<Step>("idle");
   const [problem, setProblem] = useState<Problem | null>(null);
+  // A passkey made this visit whose wallet isn't on Stellar yet, so trying
+  // again doesn't make a second passkey.
+  const [newPasskey, setNewPasskey] = useState<{ credentialId: string; publicKey: string } | null>(null);
+  // What the passkey signed, for "What the wallet signs".
+  const [signedPayload, setSignedPayload] = useState<{ nonce: string; hex: string } | null>(null);
+  // Facts only the browser knows; the server renders null and no wallets.
+  const passkeyReady = useSyncExternalStore(subscribeToNothing, passkeysSupported, () => null);
+  const passkeyWallets = useSyncExternalStore(subscribeToPasskeyWallets, savedPasskeyWallets, noSavedPasskeyWallets);
+  const passkeyWallet = passkeyWallets[0] ?? null;
 
   // When the element with focus goes away (the form after Withdraw, the
   // Prove button after the proof), focus moves to what replaced it.
-  const focusNext = useRef<"start" | "summary" | "proof" | null>(null);
+  const focusNext = useRef<"start" | "summary" | "proof" | "passkeyWallet" | null>(null);
   const startHeading = useRef<HTMLHeadingElement>(null);
   const summaryHeading = useRef<HTMLHeadingElement>(null);
   const proofResult = useRef<HTMLDivElement>(null);
+  const passkeyWalletRow = useRef<HTMLDivElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const connectButton = useRef<HTMLButtonElement>(null);
+  const passkeyButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const target = focusNext.current;
     if (target === null) return;
     focusNext.current = null;
-    ({ start: startHeading, summary: summaryHeading, proof: proofResult })[target].current?.focus();
+    const targets = { start: startHeading, summary: summaryHeading, proof: proofResult, passkeyWallet: passkeyWalletRow };
+    targets[target].current?.focus();
   });
 
   const busy = step !== "idle";
-  const isDemo = (address: string) => address === demoAddress;
+  const makingPasskey = step === "passkey" || step === "deploying";
+  const passkeyDestination = withdrawal !== null && isContractAddress(withdrawal.destination);
   // An on-chain proof needs the account to exist: the network checks the
-  // signature against the account's signers.
+  // signature against the account's signers. A passkey wallet proves on
+  // chain only: it's a contract, with no key that could sign a message.
   const onchainPossible = withdrawal !== null && !withdrawal.payout.createsAccount;
-  const method: ProofMethod = onchainPossible ? chosenMethod : "message";
+  const method: ProofMethod = passkeyDestination ? "onchain" : onchainPossible ? chosenMethod : "message";
+
+  // Signing with a passkey needs the Stellar SDK: fetch it while the person reads.
+  const passkeyInPlay = withdrawal ? passkeyDestination : choice === "passkey";
+  useEffect(() => {
+    if (passkeyInPlay) preloadPasskeyCode();
+  }, [passkeyInPlay]);
+
+  function choose(kind: WalletChoice) {
+    setChoice(kind);
+    setWalletError(null);
+    if (problem?.where === "connect" || problem?.where === "passkey") setProblem(null);
+  }
 
   async function connect() {
     setProblem(null);
@@ -108,15 +167,56 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
     }
   }
 
+  /** Makes a passkey on this device, then puts its wallet on Stellar. */
+  async function makePasskeyWallet() {
+    if (busy) return;
+    setProblem(null);
+    setWalletError(null);
+    try {
+      let made = newPasskey;
+      if (made === null) {
+        setStep("passkey");
+        const { credentialId, publicKey } = await createPasskey();
+        made = { credentialId, publicKey: toHex(publicKey) };
+        setNewPasskey(made);
+      }
+      setStep("deploying");
+      const { address } = await postJson<{ address: string }>("/api/passkey-wallets", { publicKey: made.publicKey });
+      setNewPasskey(null);
+      focusNext.current = "passkeyWallet";
+      savePasskeyWallet({ address, credentialId: made.credentialId, createdAt: new Date().toISOString() });
+    } catch (error) {
+      if (!(error instanceof RequestError) && isPasskeyCancel(error)) {
+        setProblem({
+          where: "passkey",
+          calm: true,
+          title: "No passkey was made",
+          message: "The prompt closed before it finished. Create the wallet when you're ready.",
+        });
+      } else {
+        setProblem({ where: "passkey", title: "Couldn't create the passkey wallet", message: passkeyErrorText(error) });
+      }
+    } finally {
+      setStep("idle");
+    }
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setProblem(null);
-    const destination = choice === "demo" ? demoAddress : ownAddress;
+    const destination =
+      choice === "demo" ? demoAddress : choice === "own" ? ownAddress : (passkeyWallet?.address ?? null);
     const cents = parseEuroCents(amount);
-    setWalletError(destination ? null : "Connect your wallet first, or choose Ana's demo wallet.");
+    setWalletError(
+      destination
+        ? null
+        : choice === "passkey"
+          ? "Create your passkey wallet first, or choose another wallet."
+          : "Connect your wallet first, or choose Ana's demo wallet.",
+    );
     setAmountError(cents === null ? AMOUNT_RULE : null);
-    if (!destination) return connectButton.current?.focus();
+    if (!destination) return (choice === "passkey" ? passkeyButton : connectButton).current?.focus();
     if (cents === null) return amountInput.current?.focus();
 
     setStep("creating");
@@ -153,15 +253,25 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
       setWithdrawal((current) => current && { ...current, challenge: issued });
 
       setStep("signing");
-      const signature = await sign(destination, issued, how);
+      const signed = await sign(destination, issued, how);
 
       setStep(how === "onchain" ? "submitting" : "verifying");
       proved = await postJson<Withdrawal>(how === "onchain" ? "/api/proofs/submit" : "/api/proofs/verify", {
         transferId: id,
-        signature,
+        ...signed,
       });
     } catch (error) {
       setStep("idle");
+      if (!(error instanceof RequestError) && isPasskeyCancel(error)) {
+        setProblem({
+          where: "prove",
+          calm: true,
+          title: "The passkey didn't sign",
+          message:
+            "Nothing was signed or sent. If your device found no passkey for this wallet, it's in another browser or on another device.",
+        });
+        return;
+      }
       if (!(error instanceof RequestError) && isUserRejection(error)) {
         setProblem({
           where: "prove",
@@ -173,7 +283,8 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
       }
       const current = await refetchAfterConflict(id, error);
       if (current && current.status !== "waiting_for_proof") return;
-      setProblem({ where: "prove", title: "The proof didn't go through", message: errorText(error) });
+      const message = error instanceof DOMException ? passkeyErrorText(error) : errorText(error);
+      setProblem({ where: "prove", title: "The proof didn't go through", message });
       return;
     }
     focusNext.current = "proof";
@@ -181,13 +292,22 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
     await pay(id);
   }
 
-  async function sign(destination: string, issued: IssuedChallenge, how: ProofMethod): Promise<string> {
+  async function sign(destination: string, issued: IssuedChallenge, how: ProofMethod): Promise<Signed> {
     if (isDemo(destination)) {
       const { signature } = await postJson<{ signature: string }>("/api/demo/wallet/sign", {
         transferId: issued.challenge.transfer_id,
         method: how,
       });
-      return signature;
+      return { signature };
+    }
+    if (isContractAddress(destination)) {
+      // The passkey signs the authorization's payload, and on Stellar the
+      // wallet's contract checks that signature. A browser that didn't make
+      // this wallet offers every passkey it has for this site.
+      const challenge = await passkeyChallengeFor(issued.authEntry.preimageXdr);
+      setSignedPayload({ nonce: issued.nonce, hex: toHex(challenge) });
+      const saved = passkeyWallets.find((wallet) => wallet.address === destination);
+      return { passkey: await signWithPasskey(challenge, saved?.credentialId ?? null) };
     }
     // The wallet must be on the account the withdrawal pays. After a reload
     // nothing is connected yet, so ask for the wallet again.
@@ -203,10 +323,10 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
       );
     }
     if (how === "onchain") {
-      return walletSignAuthEntry(config.networkPassphrase, destination, issued.authEntry.preimageXdr);
+      return { signature: await walletSignAuthEntry(config.networkPassphrase, destination, issued.authEntry.preimageXdr) };
     }
     if (issued.message === null) throw new Error("This wallet can't sign messages. Use the on-chain proof instead.");
-    return walletSignMessage(config.networkPassphrase, destination, issued.message);
+    return { signature: await walletSignMessage(config.networkPassphrase, destination, issued.message) };
   }
 
   async function pay(id: string) {
@@ -247,7 +367,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
   }
 
   const cents = parseEuroCents(amount);
-  const announcement = progressText(step, withdrawal ? isDemo(withdrawal.destination) : choice === "demo");
+  const announcement = progressText(step, withdrawal ? kindOf(withdrawal.destination) : choice);
 
   return (
     <div className="flex flex-col gap-6">
@@ -279,12 +399,12 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
               className="flex min-w-0 flex-col gap-3"
             >
               <legend className="mb-3 text-sm font-medium">Send to</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3">
                 <RadioCard
                   name="wallet"
                   checked={choice === "demo"}
                   disabled={!demoAddress || busy}
-                  onChange={() => setChoice("demo")}
+                  onChange={() => choose("demo")}
                   title="Ana's demo wallet"
                 >
                   {demoAddress
@@ -295,10 +415,21 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                   name="wallet"
                   checked={choice === "own"}
                   disabled={busy}
-                  onChange={() => setChoice("own")}
+                  onChange={() => choose("own")}
                   title="My own wallet"
                 >
                   Freighter, xBull, Albedo and others, on testnet. Receives test XLM at €{DEMO_EUR_PER_XLM} per XLM.
+                </RadioCard>
+                <RadioCard
+                  name="wallet"
+                  checked={choice === "passkey"}
+                  disabled={passkeyReady === false || busy}
+                  onChange={() => choose("passkey")}
+                  title="A passkey wallet"
+                >
+                  {passkeyReady === false
+                    ? "This browser can't use passkeys on this page. Try a current Chrome, Safari, Edge or Firefox."
+                    : "A smart wallet on Stellar that only your passkey controls: Touch ID, Face ID, Windows Hello or your phone. Receives DEMOEUR."}
                 </RadioCard>
               </div>
 
@@ -331,6 +462,48 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                     <span className="text-sm text-muted-foreground">Use a testnet account.</span>
                   </div>
                 ))}
+              {choice === "passkey" &&
+                (passkeyWallet ? (
+                  <div className="flex flex-col gap-1">
+                    <div
+                      ref={passkeyWalletRow}
+                      tabIndex={-1}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 outline-hidden"
+                    >
+                      <span className="text-sm text-muted-foreground">Your passkey wallet</span>
+                      <Address value={passkeyWallet.address} kind="contract" label="your passkey wallet's address" />
+                      <Button variant="ghost" onClick={makePasskeyWallet} loading={makingPasskey} disabled={busy}>
+                        Make a new one
+                      </Button>
+                    </div>
+                    {makingPasskey && <p className="text-sm text-pretty text-muted-foreground">{announcement}</p>}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        ref={passkeyButton}
+                        variant="secondary"
+                        onClick={makePasskeyWallet}
+                        loading={makingPasskey}
+                        disabled={busy || passkeyReady === false}
+                      >
+                        {!makingPasskey && <KeyRound aria-hidden className="size-4" />}
+                        {newPasskey ? "Finish creating the wallet" : "Create a passkey wallet"}
+                      </Button>
+                      {makingPasskey && <span className="text-sm text-pretty text-muted-foreground">{announcement}</span>}
+                    </div>
+                    <p className="text-sm text-pretty text-muted-foreground">
+                      Your device makes the passkey and keeps it. This demo pays the testnet fee to put the wallet on
+                      Stellar, but only your passkey can sign for it.
+                    </p>
+                  </div>
+                ))}
+              {problem?.where === "passkey" && (
+                <Alert tone={problem.calm ? "info" : "error"} title={problem.title}>
+                  {problem.message}
+                </Alert>
+              )}
               {walletError && (
                 <p id="wallet-error" className="text-sm text-destructive">
                   {walletError}
@@ -427,9 +600,17 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
             <dl className="flex flex-col gap-3 text-sm">
               <Detail term="To">
                 <span className="flex flex-wrap items-center gap-x-2">
-                  <Address value={withdrawal.destination} label="wallet address" />
+                  <Address
+                    value={withdrawal.destination}
+                    kind={passkeyDestination ? "contract" : "account"}
+                    label="wallet address"
+                  />
                   <span className="text-muted-foreground">
-                    {isDemo(withdrawal.destination) ? "Ana's demo wallet" : "Your wallet"}
+                    {isDemo(withdrawal.destination)
+                      ? "Ana's demo wallet"
+                      : passkeyDestination
+                        ? "Your passkey wallet"
+                        : "Your wallet"}
                   </span>
                 </span>
               </Detail>
@@ -491,8 +672,10 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                   {withdrawal.proof.method === "onchain" ? (
                     <div className="flex flex-col gap-1 text-sm">
                       <p className="text-pretty">
-                        <span className="font-medium">Proved on Stellar.</span> The Manifest registry records that
-                        this wallet signed the challenge, so anyone can check it.
+                        <span className="font-medium">Proved on Stellar.</span>{" "}
+                        {passkeyDestination
+                          ? "The wallet's own contract checked your passkey's signature, and the Manifest registry records the proof, so anyone can check it."
+                          : "The Manifest registry records that this wallet signed the challenge, so anyone can check it."}
                       </p>
                       <div>
                         <TxLink hash={withdrawal.proof.txHash}>View the proof transaction</TxLink>
@@ -517,17 +700,22 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                         onChange={() => setChosenMethod("onchain")}
                         title="On Stellar (recommended)"
                       >
-                        {onchainPossible
-                          ? "The wallet signs an authorization. Exchange A records it in the Manifest registry and pays the fee. Anyone can check it."
-                          : "Needs the wallet to be on testnet already. Fund it with Friendbot first, or sign a message."}
+                        {passkeyDestination
+                          ? "Your passkey signs an authorization, and the wallet's own contract checks it on Stellar. Exchange A records the proof in the Manifest registry and pays the fee."
+                          : onchainPossible
+                            ? "The wallet signs an authorization. Exchange A records it in the Manifest registry and pays the fee. Anyone can check it."
+                            : "Needs the wallet to be on testnet already. Fund it with Friendbot first, or sign a message."}
                       </RadioCard>
                       <RadioCard
                         name="method"
                         checked={method === "message"}
+                        disabled={passkeyDestination}
                         onChange={() => setChosenMethod("message")}
                         title="Signed message"
                       >
-                        The wallet signs a short text. Free and off-chain, and only Exchange A checks it.
+                        {passkeyDestination
+                          ? "Not for a passkey wallet: it's a contract, with no key that could sign a message."
+                          : "The wallet signs a short text. Free and off-chain, and only Exchange A checks it."}
                       </RadioCard>
                     </div>
                   </fieldset>
@@ -554,6 +742,8 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                   issued={withdrawal.challenge}
                   method={withdrawal.proof?.method ?? method}
                   registryId={config.registryId}
+                  passkey={passkeyDestination}
+                  payloadHex={signedPayload?.nonce === withdrawal.challenge.nonce ? signedPayload.hex : null}
                 />
               )}
             </section>
@@ -579,7 +769,9 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                       <TxLink hash={withdrawal.payment.txHash}>View the payment</TxLink>
                     </div>
                     <p className="text-pretty text-muted-foreground">
-                      Its memo ID is the transfer ID, so Exchange A can match the payment to this withdrawal.
+                      {passkeyDestination
+                        ? "It went through DEMOEUR's token contract. A contract call can't carry a memo, so Exchange A's record is what ties the payment to this withdrawal."
+                        : "Its memo ID is the transfer ID, so Exchange A can match the payment to this withdrawal."}
                     </p>
                     <div>
                       <TextLink href={`/transfers/${withdrawal.id}`}>See every step, and re-check it against Stellar</TextLink>
@@ -625,19 +817,34 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
   );
 }
 
+/** For useSyncExternalStore, for a fact that doesn't change while the page is open. */
+function subscribeToNothing(): () => void {
+  return () => {};
+}
+
 /** What to tell the person while a step runs. */
-function progressText(step: Step, demo: boolean): string {
+function progressText(step: Step, wallet: WalletChoice): string {
   switch (step) {
     case "connecting":
       return "Waiting for your wallet…";
+    case "passkey":
+      return "Follow your device's prompt to make the passkey…";
+    case "deploying":
+      return "Putting your wallet on Stellar. This takes about 5 seconds…";
     case "creating":
       return "Checking the wallet against the Manifest registry…";
     case "challenge":
       return "Preparing the challenge…";
     case "signing":
-      return demo ? "Signing with Ana's demo wallet…" : "Waiting for your wallet. Approve the signature there.";
+      return wallet === "demo"
+        ? "Signing with Ana's demo wallet…"
+        : wallet === "passkey"
+          ? "Waiting for your passkey. Follow your device's prompt."
+          : "Waiting for your wallet. Approve the signature there.";
     case "submitting":
-      return "Sending the proof to Stellar. This takes about 5 seconds…";
+      return wallet === "passkey"
+        ? "Sending the proof to Stellar, where your wallet's contract checks the passkey's signature. This takes about 5 seconds…"
+        : "Sending the proof to Stellar. This takes about 5 seconds…";
     case "verifying":
       return "Checking the signature…";
     case "paying":
@@ -695,10 +902,16 @@ function ChallengeDetails({
   issued,
   method,
   registryId,
+  passkey,
+  payloadHex,
 }: {
   issued: IssuedChallenge;
   method: ProofMethod;
   registryId: string;
+  /** Whether a passkey wallet signs it. */
+  passkey: boolean;
+  /** The 32 bytes the passkey signed, in hex, once known. */
+  payloadHex: string | null;
 }) {
   const { challenge } = issued;
   // UTC, so the server and the browser render the same text.
@@ -740,10 +953,23 @@ function ChallengeDetails({
           other.
         </p>
         {method === "onchain" ? (
-          <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
-            The wallet authorizes <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
-            the Manifest registry <Address value={registryId} kind="contract" label="registry contract" />
-          </p>
+          <>
+            <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
+              The wallet authorizes <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
+              the Manifest registry <Address value={registryId} kind="contract" label="registry contract" />
+            </p>
+            {passkey && (
+              <div className="flex flex-col gap-2">
+                <p className="text-pretty text-muted-foreground">
+                  Your passkey signs the SHA-256 hash of that authorization: the 32 bytes Stellar hands the
+                  wallet&apos;s contract to check{payloadHex ? ":" : "."}
+                </p>
+                {payloadHex && (
+                  <code className="block rounded-md bg-muted p-3 font-mono text-xs break-all">{payloadHex}</code>
+                )}
+              </div>
+            )}
+          </>
         ) : (
           <div className="flex flex-col gap-2">
             <p className="text-muted-foreground">The wallet signs this text (SEP-53):</p>

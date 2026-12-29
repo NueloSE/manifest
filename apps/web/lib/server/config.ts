@@ -5,7 +5,7 @@
 
 import "server-only";
 import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { base64ToBytes, boxKeyPair, type BoxKeyPair } from "@manifest/sdk";
+import { base64ToBytes, boxKeyPair, testnet, type BoxKeyPair } from "@manifest/sdk";
 import { stellarConfig } from "@/lib/stellar";
 
 export const EXCHANGE_A_ID = "exchange_a";
@@ -35,6 +35,8 @@ export interface ServerConfig {
   demoeur: Asset;
   /** The demo customer, Ana, whose wallet this server holds so anyone can try the demo. */
   demoAna: Keypair | null;
+  /** The hash of the passkey wallet's code on the network, which new passkey wallets deploy from. */
+  passkeyWalletWasmHash: string;
 }
 
 /** Thrown when the environment lacks what `npm run setup` writes. */
@@ -83,6 +85,10 @@ export function serverConfig(env: Env = process.env): ServerConfig {
     exchangeB: { id: EXCHANGE_B_ID, keypair: Keypair.fromSecret(exchangeBSecret), box: boxKeyPair(exchangeBBox) },
     demoeur: new Asset(DEMOEUR_CODE, issuer),
     demoAna,
+    // CI's build unless setup had to upload a local one, after a testnet reset.
+    passkeyWalletWasmHash: /^[0-9a-f]{64}$/.test(env.MANIFEST_PASSKEY_WALLET_WASM_HASH?.trim() ?? "")
+      ? env.MANIFEST_PASSKEY_WALLET_WASM_HASH!.trim()
+      : testnet.passkeyWallet.wasmHash,
   };
 }
 

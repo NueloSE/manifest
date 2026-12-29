@@ -7,8 +7,11 @@
 //   3. A fresh registry contract with this setup's admin, deployed from the
 //      code already on testnet, so no Rust is needed.
 //   4. Exchange A and Exchange B join the registry, each linking its account.
-//   5. DEMOEUR, a demo euro: trustlines for both exchanges and Ana, and
-//      100,000,000 DEMOEUR for Exchange A to pay with.
+//   5. DEMOEUR, a demo euro: trustlines for both exchanges and Ana,
+//      100,000,000 DEMOEUR for Exchange A to pay with, and its token
+//      contract, which pays contract (C...) wallets.
+//   6. The passkey wallet's code, which each passkey wallet is deployed
+//      from. It's usually on testnet already, built by CI.
 //
 // Run it again to finish an interrupted setup, or to refill Exchange A's
 // DEMOEUR: it checks the chain and skips whatever is done. `npm run setup --
@@ -31,6 +34,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const settingsArg = process.argv.find((arg) => arg.startsWith("--settings="))?.slice("--settings=".length);
 const envFile = settingsArg ? resolve(settingsArg) : resolve(root, "apps/web/.env.local");
 const localWasm = resolve(root, "target/wasm32v1-none/release/manifest_registry.wasm");
+const localPasskeyWasm = resolve(root, "target/wasm32v1-none/release/manifest_passkey_wallet.wasm");
 const fresh = process.argv.includes("--fresh");
 
 const { networkPassphrase, rpcUrl } = testnet;
@@ -106,6 +110,11 @@ async function main(): Promise<void> {
 
   // 5. DEMOEUR.
   await retrying("DEMOEUR", () => ensureDemoeur(keys));
+  await retrying("DEMOEUR's token contract", () => ensureDemoeurContract(keys.issuer));
+
+  // 6. Passkey wallets.
+  await retrying("Passkey wallets", () => ensurePasskeyWalletCode(env, keys.admin));
+  env.save();
 
   console.log(`\nDone. Keys are in ${relative(root, envFile)}: git ignores it; never commit or share it.`);
   if (!settingsArg) console.log("Next: npm run dev, then open http://localhost:3000; the guided demo is at /demo");
@@ -132,7 +141,7 @@ async function retrying<T>(what: string, run: () => Promise<T>): Promise<T> {
 }
 
 function step(n: number, text: string): void {
-  console.log(`${n}/5  ${text}`);
+  console.log(`${n}/6  ${text}`);
 }
 
 function explorer(kind: "tx" | "contract", id: string): string {
@@ -307,6 +316,25 @@ async function ensureDemoeur(keys: Record<Role, Keypair>): Promise<void> {
   console.log(`     ${explorer("tx", sent.hash)}`);
 }
 
+/**
+ * Deploys DEMOEUR's Stellar Asset Contract unless it's there. A contract
+ * (C...) wallet, such as a passkey wallet, holds DEMOEUR through it: it
+ * can't have a trustline, so a classic payment can't reach it.
+ */
+async function ensureDemoeurContract(issuer: Keypair): Promise<void> {
+  const demoeur = new Asset("DEMOEUR", issuer.publicKey());
+  const contractId = demoeur.contractId(networkPassphrase);
+  if (await contractExists(contractId)) return;
+  const sent = await submitTransaction({
+    server,
+    source: issuer,
+    networkPassphrase,
+    operations: [Operation.createStellarAssetContract({ asset: demoeur })],
+  });
+  console.log(`     DEMOEUR's token contract: ${contractId}`);
+  console.log(`     ${explorer("tx", sent.hash)}`);
+}
+
 /** Stroops as whole units, for people: 1000000000000000 → "100,000,000". */
 function whole(stroops: bigint): string {
   return (stroops / STROOPS_PER_UNIT).toLocaleString("en");
@@ -326,6 +354,42 @@ async function trustlineBalance(address: string, asset: Asset): Promise<bigint |
   if (!entry) return null;
   if (entry.val.type !== "trustline") throw new SetupError(`Unexpected ledger entry for ${address}'s trustline`);
   return BigInt(entry.val.value.balance);
+}
+
+// --- 6. Passkey wallets -----------------------------------------------------
+
+/**
+ * Makes sure the passkey wallet's code is on testnet, and records its hash
+ * for the app, which deploys a wallet from it for each new passkey. That's
+ * CI's build, unless a testnet reset removed it: then setup uploads a local
+ * build instead.
+ */
+async function ensurePasskeyWalletCode(env: EnvFile, payer: Keypair): Promise<void> {
+  const pinned: string = testnet.passkeyWallet.wasmHash;
+  if (await codeExists(pinned)) {
+    env.set("MANIFEST_PASSKEY_WALLET_WASM_HASH", pinned);
+    step(6, `Passkey wallets deploy from the code already on testnet: ${pinned}`);
+    return;
+  }
+  if (!existsSync(localPasskeyWasm)) {
+    throw new SetupError(
+      `The passkey wallet's code (${pinned}) isn't on testnet, which may have been reset. ` +
+        "Build it with `stellar contract build` (needs Rust), then run setup again to upload it.",
+    );
+  }
+  const wasm = readFileSync(localPasskeyWasm);
+  const wasmHash = bytesToHex(sha256(wasm));
+  if (!(await codeExists(wasmHash))) {
+    const upload = await submitTransaction({
+      server,
+      source: payer,
+      networkPassphrase,
+      operations: [Operation.uploadContractWasm({ wasm })],
+    });
+    console.log(`     Uploaded the code from ${relative(root, localPasskeyWasm)}: ${explorer("tx", upload.hash)}`);
+  }
+  env.set("MANIFEST_PASSKEY_WALLET_WASM_HASH", wasmHash);
+  step(6, `Passkey wallets deploy from a local build of their code: ${wasmHash}`);
 }
 
 // --- The env file ------------------------------------------------------------

@@ -68,9 +68,10 @@ function FlowSkeleton() {
           <div className="h-6 w-40 rounded-md bg-muted motion-safe:animate-pulse" />
           <div className="h-4 w-72 max-w-full rounded-md bg-muted motion-safe:animate-pulse" />
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="h-28 rounded-lg bg-muted motion-safe:animate-pulse" />
-          <div className="h-28 rounded-lg bg-muted motion-safe:animate-pulse" />
+        <div className="grid gap-3">
+          <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
+          <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
+          <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
         </div>
         <div className="h-10 w-full rounded-md bg-muted motion-safe:animate-pulse sm:w-64" />
         <div className="h-10 w-44 rounded-md bg-muted motion-safe:animate-pulse" />

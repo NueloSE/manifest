@@ -3,10 +3,11 @@
 // lib/recheck-browser.ts, which runs in the browser.
 
 import { describe, expect, it } from "vitest";
-import { Asset, Keypair, Networks } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import {
   bytesToHex,
   challengeMessage,
+  challengeNonce,
   fakeTransferRecord,
   hexToBytes,
   payloadHash,
@@ -25,7 +26,14 @@ const exchangeB = Keypair.random().publicKey();
 const issuer = Keypair.random().publicKey();
 const ana = Keypair.random();
 const DEMOEUR = `DEMOEUR:${issuer}`;
-const config = { registryId, demoeur: { code: "DEMOEUR", issuer } };
+const DEMOEUR_CONTRACT = new Asset("DEMOEUR", issuer).contractId(Networks.TESTNET);
+const WALLET_CODE = "ab".repeat(32);
+const PASSKEY_WALLET = StrKey.encodeContract(crypto.getRandomValues(new Uint8Array(32)));
+const config = {
+  registryId,
+  demoeur: { code: "DEMOEUR", issuer, contract: DEMOEUR_CONTRACT },
+  passkeyWalletWasmHash: WALLET_CODE,
+};
 
 const TRANSFER_ID = "10245785653110628094";
 const WITHDRAWAL_ID = "12505341077195019008";
@@ -301,6 +309,8 @@ function reader(overrides: Partial<StellarReader> = {}, txs: Record<string, Tran
     isCleared: async () => true,
     hasProof: async () => true,
     transaction: async (txHash) => txs[txHash] ?? null,
+    contractCode: async (address) =>
+      address === PASSKEY_WALLET ? { exists: true, wasmHash: WALLET_CODE } : { exists: false, wasmHash: null },
     ...overrides,
   };
 }
@@ -449,6 +459,95 @@ describe("runChecks for a withdrawal", () => {
     );
     expect(asked).toHaveLength(1);
     expect(statuses(checks)).toMatchObject({ proof: "pass", proof_tx: "fail" }); // the stand-in transaction calls nothing
+  });
+});
+
+describe("a withdrawal to a passkey wallet", () => {
+  const owned = { ...challenge, owner: PASSKEY_WALLET };
+  const nonce = bytesToHex(challengeNonce(owned));
+  const [PROOF_P_TX, PAY_P_TX] = ["b2", "b3"].map((b) => b.repeat(32)) as [string, string];
+  const txs: Record<string, TransactionFacts> = {
+    ...transactions,
+    [PROOF_P_TX]: {
+      hash: PROOF_P_TX,
+      successful: true,
+      ledger: 94,
+      source: exchangeA,
+      memoId: null,
+      operations: [{ type: "invoke", contract: registryId, fn: "prove_control", args: [PASSKEY_WALLET, hexToBytes(nonce)!] }],
+      bytes: [],
+    },
+    [PAY_P_TX]: {
+      hash: PAY_P_TX,
+      successful: true,
+      ledger: 95,
+      source: exchangeA,
+      memoId: null,
+      operations: [
+        { type: "invoke", contract: DEMOEUR_CONTRACT, fn: "transfer", args: [exchangeA, PASSKEY_WALLET, 15_000_000_000n] },
+      ],
+      bytes: [],
+    },
+  };
+  const paid = withdrawal({
+    destination: PASSKEY_WALLET,
+    status: "paid",
+    challenge: { ...issued, challenge: owned, message: null },
+    proof: { method: "onchain", txHash: PROOF_P_TX, ledger: 94, at: "2026-12-29T10:32:25.000Z" },
+    payment: { txHash: PAY_P_TX, ledger: 95, at: "2026-12-29T10:32:30.000Z" },
+  });
+  const subject = recheckSubject({ kind: "withdrawal", withdrawal: paid });
+
+  it("tells the story of a passkey: no memo, and the record ties the payment", () => {
+    const steps = timelineSteps({ kind: "withdrawal", withdrawal: paid });
+    expect(steps[0]!.title).toMatch(/passkey wallet/);
+    expect(steps.find((s) => s.key === "proof")!.details[0]).toMatch(/passkey signed .* the wallet's own contract checked/);
+    const payment = steps.find((s) => s.key === "payment")!;
+    expect(payment.details.join(" ")).toMatch(/token contract.*can't carry a memo/);
+    expect(payment.details.join(" ")).not.toMatch(/memo ID/);
+  });
+
+  it("checks the wallet's code, the proof, and a payment through the token contract", async () => {
+    expect(statuses(await runChecks(subject, reader({}, txs), config))).toEqual({
+      self_hosted: "pass",
+      passkey_wallet: "pass",
+      proof: "pass",
+      proof_tx: "pass",
+      payment: "pass",
+    });
+  });
+
+  it("fails a wallet that runs other code", async () => {
+    const other = reader({ contractCode: async () => ({ exists: true, wasmHash: "cd".repeat(32) }) }, txs);
+    const check = (await runChecks(subject, other, config)).find((c) => c.key === "passkey_wallet")!;
+    expect(check).toMatchObject({ status: "fail", detail: expect.stringMatching(/not the passkey wallet's/) });
+    const gone = reader({ contractCode: async () => ({ exists: false, wasmHash: null }) }, txs);
+    expect((await runChecks(subject, gone, config)).find((c) => c.key === "passkey_wallet")!.status).toBe("fail");
+  });
+
+  it("fails a token payment to someone else, of another amount, or from another account", async () => {
+    const payWith = (args: unknown[]) => ({
+      ...txs,
+      [PAY_P_TX]: { ...txs[PAY_P_TX]!, operations: [{ type: "invoke" as const, contract: DEMOEUR_CONTRACT, fn: "transfer", args }] },
+    });
+    const outcome = async (args: unknown[]) =>
+      (await runChecks(subject, reader({}, payWith(args)), config)).find((c) => c.key === "payment")!;
+
+    expect(await outcome([exchangeA, exchangeB, 15_000_000_000n])).toMatchObject({ status: "fail", detail: expect.stringMatching(/not C/) });
+    expect(await outcome([exchangeA, PASSKEY_WALLET, 1n])).toMatchObject({ status: "fail", detail: expect.stringMatching(/not 1500/) });
+    expect(await outcome([Keypair.random().publicKey(), PASSKEY_WALLET, 15_000_000_000n])).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/not from exchange_a/),
+    });
+    // A transfer on another token contract isn't DEMOEUR.
+    const otherToken = {
+      ...txs,
+      [PAY_P_TX]: {
+        ...txs[PAY_P_TX]!,
+        operations: [{ type: "invoke" as const, contract: registryId, fn: "transfer", args: [exchangeA, PASSKEY_WALLET, 15_000_000_000n] }],
+      },
+    };
+    expect((await runChecks(subject, reader({}, otherToken), config)).find((c) => c.key === "payment")!.status).toBe("fail");
   });
 });
 

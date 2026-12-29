@@ -6,7 +6,7 @@
 import { personName, recordParties, type OwnershipChallenge, type TravelRuleRecord } from "@manifest/sdk";
 import { formatAssetAmount, formatEuros, formatWholeEuros } from "./format";
 import { exchangeName, type InboxEntry, type VaspTransfer } from "./transfer";
-import { PROOF_THRESHOLD_EUR, type Payout, type Proof, type Withdrawal } from "./withdrawal";
+import { PROOF_THRESHOLD_EUR, isContractAddress, type Payout, type Proof, type Withdrawal } from "./withdrawal";
 
 /** What a timeline is about: a withdrawal (story 1), or a transfer between exchanges with what the receiver kept (story 2). */
 export type TimelineSubject =
@@ -35,15 +35,17 @@ export function timelineSteps(subject: TimelineSubject): TimelineStep[] {
 
 function withdrawalSteps(w: Withdrawal): TimelineStep[] {
   const threshold = formatWholeEuros(PROOF_THRESHOLD_EUR);
+  const passkey = isContractAddress(w.destination);
   const steps: TimelineStep[] = [
     {
       key: "start",
       state: "done",
-      title: `Ana asked to withdraw ${formatEuros(w.amount)} to her wallet`,
+      title: `Ana asked to withdraw ${formatEuros(w.amount)} to her ${passkey ? "passkey " : ""}wallet`,
       actor: "Ana",
       at: w.createdAt,
       tx: null,
       details: [
+        ...(passkey ? ["It's a passkey wallet: a contract account (C...) that only Ana's passkey can sign for."] : []),
         "Exchange A asked the registry who holds the wallet. No exchange has linked it, so it's self-hosted.",
         w.proofRequired
           ? `That's above ${threshold}, so under the EU's rules Exchange A needs proof that Ana controls the wallet.`
@@ -65,7 +67,7 @@ function withdrawalSteps(w: Withdrawal): TimelineStep[] {
         ? ["It names this withdrawal, the wallet and the amount, and expires after 10 minutes. Its hash is the proof's nonce."]
         : [],
     });
-    steps.push(proofStep(w.proof, issued !== undefined));
+    steps.push(proofStep(w.proof, issued !== undefined, passkey));
   }
 
   const paid = w.payment;
@@ -79,10 +81,15 @@ function withdrawalSteps(w: Withdrawal): TimelineStep[] {
           actor: "Exchange A",
           at: paid.at,
           tx: { hash: paid.txHash, ledger: paid.ledger, label: "Payment" },
-          details: [
-            `${payout}, with the transfer ID as its memo ID.`,
-            ...(w.payout.createsAccount ? ["The wallet wasn't on testnet yet, so the payment created it."] : []),
-          ],
+          details: passkey
+            ? [
+                `${payout}, through DEMOEUR's token contract, which is how a contract account is paid.`,
+                "A contract call can't carry a memo, so this record is what ties the payment to the withdrawal.",
+              ]
+            : [
+                `${payout}, with the transfer ID as its memo ID.`,
+                ...(w.payout.createsAccount ? ["The wallet wasn't on testnet yet, so the payment created it."] : []),
+              ],
         }
       : {
           key: "payment",
@@ -97,7 +104,7 @@ function withdrawalSteps(w: Withdrawal): TimelineStep[] {
   return steps;
 }
 
-function proofStep(proof: Proof | undefined, challenged: boolean): TimelineStep {
+function proofStep(proof: Proof | undefined, challenged: boolean, passkey: boolean): TimelineStep {
   if (!proof) {
     return {
       key: "proof",
@@ -106,7 +113,9 @@ function proofStep(proof: Proof | undefined, challenged: boolean): TimelineStep 
       actor: "Ana's wallet",
       at: null,
       tx: null,
-      details: challenged ? ["Waiting for Ana to sign the challenge in her wallet."] : [],
+      details: challenged
+        ? [passkey ? "Waiting for Ana to sign the challenge with her passkey." : "Waiting for Ana to sign the challenge in her wallet."]
+        : [],
     };
   }
   if (proof.method === "onchain") {
@@ -118,7 +127,9 @@ function proofStep(proof: Proof | undefined, challenged: boolean): TimelineStep 
       at: proof.at,
       tx: { hash: proof.txHash, ledger: proof.ledger, label: "Proof" },
       details: [
-        "The wallet signed an authorization for the registry's prove_control call; Exchange A sent it and paid the fee.",
+        passkey
+          ? "Ana's passkey signed an authorization for the registry's prove_control call, and the wallet's own contract checked that signature on Stellar. Exchange A sent the call and paid the fee."
+          : "The wallet signed an authorization for the registry's prove_control call; Exchange A sent it and paid the fee.",
         "From now on, anyone can ask the registry has_proof(wallet, nonce).",
       ],
     };

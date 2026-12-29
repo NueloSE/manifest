@@ -13,7 +13,10 @@ export type PublicConfig =
       exchangeB: { id: string; account: string };
       /** The demo customer's wallet, or null when this server has no demo wallet. */
       demoWallet: { address: string } | null;
-      demoeur: { code: string; issuer: string };
+      /** DEMOEUR, and its token contract (C...), which pays contract wallets. */
+      demoeur: { code: string; issuer: string; contract: string };
+      /** The hash of the code passkey wallets run. */
+      passkeyWalletWasmHash: string;
       proofThresholdEur: number;
     }
   | {

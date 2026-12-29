@@ -17,6 +17,7 @@ import {
 import { formatAssetAmount, truncateMiddle } from "./format";
 import type { RecheckSubject } from "./timeline";
 import { exchangeName } from "./transfer";
+import { isContractAddress } from "./withdrawal";
 
 export type CheckStatus = "pass" | "fail" | "unknown";
 
@@ -63,13 +64,17 @@ export interface StellarReader {
   hasProof(owner: string, nonce: Uint8Array): Promise<boolean>;
   /** A transaction, or null when Stellar doesn't have it (yet). */
   transaction(hash: string): Promise<TransactionFacts | null>;
+  /** Whether a contract is deployed at a C address, and the hash of the wasm it runs. */
+  contractCode(address: string): Promise<{ exists: boolean; wasmHash: string | null }>;
 }
 
 export interface RecheckConfig {
   /** The registry contract (C...). */
   registryId: string;
-  /** DEMOEUR, for withdrawals paid in it. */
-  demoeur: { code: string; issuer: string };
+  /** DEMOEUR, for withdrawals paid in it, and its token contract, which pays contract wallets. */
+  demoeur: { code: string; issuer: string; contract: string };
+  /** The hash of the code passkey wallets run. */
+  passkeyWalletWasmHash: string;
 }
 
 type Outcome = Omit<Check, "key" | "title">;
@@ -112,6 +117,22 @@ function withdrawalChecks(w: WithdrawalSubject, reader: StellarReader, config: R
       },
     },
   ];
+  if (isContractAddress(w.destination)) {
+    checks.push({
+      key: "passkey_wallet",
+      title: "The wallet runs the passkey wallet's code",
+      run: async () => {
+        const code = await reader.contractCode(w.destination);
+        if (!code.exists) return fail(`Stellar has no contract at ${wallet}.`);
+        const expected = config.passkeyWalletWasmHash;
+        return code.wasmHash === expected
+          ? pass(
+              `The contract at ${wallet} runs code ${short(expected)}, the passkey wallet built from this repo. Its __check_auth lets only one passkey sign for it.`,
+            )
+          : fail(`The contract at ${wallet} runs code ${code.wasmHash ? short(code.wasmHash) : "that isn't wasm"}, not the passkey wallet's ${short(expected)}.`);
+      },
+    });
+  }
 
   const { challenge, proof } = w;
   if (challenge && proof?.method === "onchain") {
@@ -172,7 +193,19 @@ function withdrawalChecks(w: WithdrawalSubject, reader: StellarReader, config: R
   }
 
   const { paymentTx } = w;
-  if (paymentTx) {
+  if (paymentTx && isContractAddress(w.destination)) {
+    checks.push({
+      key: "payment",
+      title: "The payment went to the passkey wallet",
+      run: () =>
+        tokenPaymentOutcome(reader, paymentTx, {
+          destination: w.destination,
+          amount: w.payout.amount,
+          sender: w.exchange,
+          token: config.demoeur,
+        }),
+    });
+  } else if (paymentTx) {
     checks.push({
       key: "payment",
       title: "The payment carries the transfer ID",
@@ -188,6 +221,40 @@ function withdrawalChecks(w: WithdrawalSubject, reader: StellarReader, config: R
     });
   }
   return checks;
+}
+
+/**
+ * Checks a payment to a contract wallet: a call to transfer(from, to,
+ * amount) on DEMOEUR's token contract, from the paying exchange's account.
+ * A contract call can't carry a memo, so there's no transfer ID to check.
+ */
+async function tokenPaymentOutcome(
+  reader: StellarReader,
+  hash: string,
+  expected: { destination: string; amount: string; sender: string; token: RecheckConfig["demoeur"] },
+): Promise<Outcome> {
+  const tx = await reader.transaction(hash);
+  if (!tx) return notFound(hash);
+  if (!tx.successful) return failedTx(hash);
+  const call = tx.operations.find(
+    (o): o is Extract<OperationFacts, { type: "invoke" }> =>
+      o.type === "invoke" && o.contract === expected.token.contract && o.fn === "transfer",
+  );
+  if (!call) return fail(`Transaction ${short(hash)} doesn't call transfer on DEMOEUR's token contract.`, hash);
+
+  const [from, to, amount] = call.args;
+  const problems: string[] = [];
+  if (to !== expected.destination) problems.push(`it pays ${typeof to === "string" ? short(to) : "something else"}, not ${short(expected.destination)}`);
+  if (typeof amount !== "bigint" || amount !== toStroops(expected.amount)) {
+    problems.push(`it pays ${typeof amount === "bigint" ? stroopsText(amount) : "an unreadable amount"}, not ${expected.amount} ${expected.token.code}`);
+  }
+  const sender = typeof from === "string" ? await reader.vaspOf(from) : null;
+  if (sender !== expected.sender) problems.push(`it comes from ${typeof from === "string" ? short(from) : "an unknown address"}${linkedTo(sender)}, not from ${expected.sender}`);
+  if (problems.length > 0) return fail(`Transaction ${short(hash)}: ${problems.join("; ")}.`, hash);
+  return pass(
+    `It calls transfer on DEMOEUR's token contract ${short(expected.token.contract)}: ${formatAssetAmount(expected.amount, expected.token.code)} from ${short(from as string)}${linkedTo(sender)} to ${short(expected.destination)}. A contract call can't carry a memo, so the withdrawal's record ties this payment to it.`,
+    hash,
+  );
 }
 
 /** Why a challenge doesn't fit the withdrawal, or null when it names this transfer, wallet, amount and exchange. */
@@ -452,6 +519,11 @@ export function includesBytes(haystack: Uint8Array, needle: Uint8Array): boolean
 
 function byteCount(chunks: Uint8Array[]): string {
   return chunks.reduce((total, chunk) => total + chunk.length, 0).toLocaleString("en");
+}
+
+/** Stroops as a Stellar amount, such as 15000000000n → "1500.0000000". */
+function stroopsText(stroops: bigint): string {
+  return `${stroops / 10_000_000n}.${(stroops % 10_000_000n).toString().padStart(7, "0")}`;
 }
 
 /** A Stellar amount or a decimal such as "2000.00", in stroops (10^-7). */

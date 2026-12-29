@@ -7,6 +7,7 @@
 
 import {
   Address,
+  Contract,
   FeeBumpTransaction,
   TransactionBuilder,
   rpc,
@@ -65,6 +66,18 @@ export function stellarReader(config: BrowserRecheckConfig): StellarReader {
     isCleared: once((id: string) => isCleared(registry, id)),
     hasProof: (owner, nonce) => hasProof(registry, owner, nonce),
     transaction: once((hash: string) => readTransaction(server, config, hash)),
+    contractCode: once(async (address: string) => {
+      // A contract's instance entry names the code it runs by the code's SHA-256.
+      const { entries } = await server.getLedgerEntries(new Contract(address).getFootprint());
+      const data = entries[0]?.val;
+      if (data?.type !== "contractData") return { exists: false, wasmHash: null };
+      const value = data.contractData.val;
+      const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
+      return {
+        exists: true,
+        wasmHash: executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null,
+      };
+    }),
   };
 }
 

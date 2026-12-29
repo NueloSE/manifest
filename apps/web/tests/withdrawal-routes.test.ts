@@ -5,15 +5,19 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Asset, Keypair, Networks, xdr } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Networks, StrKey, scValToNative, xdr } from "@stellar/stellar-sdk";
 import {
+  bytesToBase64,
   challengeMessage,
   challengeNonce,
   bytesToHex,
+  createSoftwarePasskey,
   newBoxSecretKey,
+  passkeyChallenge,
   signAuthEntryPreimage,
   signSep53Message,
   verifyAuthEntrySignature,
+  type PasskeyAssertion,
 } from "@manifest/sdk";
 import type { Chain } from "@/lib/server/chain";
 import type { IssuedChallenge, Withdrawal } from "@/lib/withdrawal";
@@ -24,6 +28,9 @@ const chain = {
   accountState: vi.fn<Chain["accountState"]>(),
   submitProveControl: vi.fn<Chain["submitProveControl"]>(),
   pay: vi.fn<Chain["pay"]>(),
+  payContract: vi.fn<Chain["payContract"]>(),
+  contractCode: vi.fn<Chain["contractCode"]>(),
+  deployPasskeyWallet: vi.fn<Chain["deployPasskeyWallet"]>(),
 };
 vi.mock("@/lib/server/chain", () => ({ getChain: () => chain }));
 // connection() needs Next's request scope, which tests don't have.
@@ -40,6 +47,7 @@ const { GET: transferRoute } = await import("@/app/api/transfers/[id]/route");
 const { POST: payRoute } = await import("@/app/api/transfers/[id]/pay/route");
 const { POST: demoSignRoute } = await import("@/app/api/demo/wallet/sign/route");
 const { GET: configRoute } = await import("@/app/api/config/route");
+const { POST: passkeyWalletRoute } = await import("@/app/api/passkey-wallets/route");
 
 const registryId = Asset.native().contractId(Networks.TESTNET);
 const exchangeA = Keypair.random();
@@ -50,6 +58,9 @@ const issuer = Keypair.random();
 const ana = Keypair.random();
 const PROVE_TX = "aa".repeat(32);
 const PAY_TX = "bb".repeat(32);
+const DEPLOY_TX = "dd".repeat(32);
+const WALLET_CODE = "cc".repeat(32);
+const passkeyWallet = StrKey.encodeContract(new Uint8Array(32).fill(9));
 
 let dataDir: string;
 
@@ -64,11 +75,15 @@ beforeEach(() => {
   vi.stubEnv("DEMOEUR_ISSUER", issuer.publicKey());
   vi.stubEnv("DEMO_ANA_SECRET_KEY", ana.secret());
   vi.stubEnv("NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE", Networks.TESTNET);
+  vi.stubEnv("MANIFEST_PASSKEY_WALLET_WASM_HASH", WALLET_CODE);
   chain.vaspOf.mockResolvedValue(null);
   chain.latestLedger.mockResolvedValue(1_000);
   chain.accountState.mockResolvedValue({ exists: true, trustsDemoeur: false });
   chain.submitProveControl.mockResolvedValue({ hash: PROVE_TX, ledger: 1_001 });
   chain.pay.mockResolvedValue({ hash: PAY_TX, ledger: 1_002 });
+  chain.payContract.mockResolvedValue({ hash: PAY_TX, ledger: 1_002 });
+  chain.contractCode.mockResolvedValue({ exists: true, wasmHash: WALLET_CODE });
+  chain.deployPasskeyWallet.mockResolvedValue({ address: passkeyWallet, tx: { hash: DEPLOY_TX, ledger: 999 } });
 });
 
 afterEach(() => {
@@ -159,7 +174,7 @@ describe("POST /api/withdrawals", () => {
       expect(res.status).toBe(400);
       expect((await res.json()).code).toBe("bad_amount");
     }
-    for (const destination of ["G123", registryId, 42]) {
+    for (const destination of ["G123", "C123", 42]) {
       const res = await createWithdrawal(post({ amount: "1500", destination }));
       expect(res.status).toBe(400);
       expect((await res.json()).code).toBe("bad_destination");
@@ -415,6 +430,156 @@ describe("the demo wallet", () => {
   });
 });
 
+describe("passkey wallets", () => {
+  /** The passkey's answer as the page sends it: base64 fields, with the signature DER-encoded or not. */
+  function sent(assertion: PasskeyAssertion) {
+    return {
+      authenticatorData: bytesToBase64(assertion.authenticatorData),
+      clientDataJson: bytesToBase64(assertion.clientDataJson),
+      signature: bytesToBase64(assertion.signature),
+    };
+  }
+
+  async function provedWithPasskey() {
+    const passkey = await createSoftwarePasskey();
+    const withdrawal = await startWithdrawal("1500", passkeyWallet);
+    const issued = await challengeFor(withdrawal.id);
+    const assertion = await passkey.sign(passkeyChallenge(issued.authEntry.preimageXdr));
+    const res = await submitRoute(post({ transferId: withdrawal.id, passkey: sent(assertion) }));
+    return { withdrawal, issued, assertion, res };
+  }
+
+  it("deploys a wallet for a passkey's public key", async () => {
+    const passkey = await createSoftwarePasskey();
+    const res = await passkeyWalletRoute(post({ publicKey: bytesToHex(passkey.publicKey) }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ address: passkeyWallet, txHash: DEPLOY_TX });
+    expect(chain.deployPasskeyWallet).toHaveBeenCalledWith(passkey.publicKey);
+  });
+
+  it("refuses anything but an uncompressed P-256 public key", async () => {
+    const passkey = await createSoftwarePasskey();
+    const offCurve = passkey.publicKey.slice();
+    offCurve[64] = offCurve[64]! ^ 1;
+    for (const publicKey of [bytesToHex(offCurve), bytesToHex(passkey.publicKey.subarray(0, 33)), "zz", 42, undefined]) {
+      const res = await passkeyWalletRoute(post({ publicKey }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe("bad_public_key");
+    }
+    expect(chain.deployPasskeyWallet).not.toHaveBeenCalled();
+  });
+
+  it("pays a passkey wallet in DEMOEUR, and asks it for a proof above €1,000", async () => {
+    const withdrawal = await startWithdrawal("1500", passkeyWallet);
+    expect(withdrawal).toMatchObject({
+      destination: passkeyWallet,
+      status: "waiting_for_proof",
+      payout: { asset: "DEMOEUR", amount: "1500.0000000", createsAccount: false },
+    });
+    expect(chain.contractCode).toHaveBeenCalledWith(passkeyWallet);
+    expect(chain.accountState).not.toHaveBeenCalled();
+    // A contract can't sign a message, so the challenge has none.
+    expect((await challengeFor(withdrawal.id)).message).toBeNull();
+  });
+
+  it("refuses contracts that aren't passkey wallets, and wallets not on testnet", async () => {
+    chain.contractCode.mockResolvedValueOnce({ exists: true, wasmHash: "ee".repeat(32) });
+    let res = await createWithdrawal(post({ amount: "500", destination: registryId }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("not_passkey_wallet");
+
+    chain.contractCode.mockResolvedValueOnce({ exists: false, wasmHash: null });
+    res = await createWithdrawal(post({ amount: "500", destination: passkeyWallet }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("wallet_not_on_testnet");
+  });
+
+  it("proves control with the passkey's answer, which goes into the entry as the wallet's Signature struct", async () => {
+    const { issued, assertion, res } = await provedWithPasskey();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "proved", proof: { method: "onchain", txHash: PROVE_TX } });
+
+    const call = chain.submitProveControl.mock.calls[0]![0];
+    expect(call.owner).toBe(passkeyWallet);
+    expect(bytesToHex(call.nonce)).toBe(issued.nonce);
+    const credentials = call.signedEntry.credentials;
+    if (credentials.type !== "sorobanCredentialsAddressV2") throw new Error(`unexpected ${credentials.type}`);
+    expect(credentials.value.signatureExpirationLedger).toBe(issued.authEntry.validUntilLedgerSeq);
+    const struct = scValToNative(credentials.value.signature) as Record<string, Uint8Array>;
+    expect(new Uint8Array(struct.signature!)).toEqual(assertion.signature);
+    expect(new Uint8Array(struct.client_data_json!)).toEqual(assertion.clientDataJson);
+  });
+
+  it("accepts the signature DER-encoded, as browsers return it", async () => {
+    const passkey = await createSoftwarePasskey();
+    const withdrawal = await startWithdrawal("1500", passkeyWallet);
+    const issued = await challengeFor(withdrawal.id);
+    const assertion = await passkey.sign(passkeyChallenge(issued.authEntry.preimageXdr));
+    const integer = (bytes: Uint8Array) => {
+      let value = Array.from(bytes);
+      while (value.length > 1 && value[0] === 0 && value[1]! < 0x80) value = value.slice(1);
+      if (value[0]! >= 0x80) value = [0, ...value];
+      return [0x02, value.length, ...value];
+    };
+    const body = [...integer(assertion.signature.subarray(0, 32)), ...integer(assertion.signature.subarray(32))];
+    const der = Uint8Array.from([0x30, body.length, ...body]);
+
+    const res = await submitRoute(post({ transferId: withdrawal.id, passkey: { ...sent(assertion), signature: bytesToBase64(der) } }));
+    expect(res.status).toBe(200);
+    const struct = scValToNative(
+      (chain.submitProveControl.mock.calls[0]![0].signedEntry.credentials as { value: { signature: xdr.ScVal } }).value.signature,
+    ) as Record<string, Uint8Array>;
+    expect(new Uint8Array(struct.signature!)).toEqual(assertion.signature);
+  });
+
+  it("refuses an answer for another challenge, or a signature for a passkey wallet, before the network", async () => {
+    const passkey = await createSoftwarePasskey();
+    const withdrawal = await startWithdrawal("1500", passkeyWallet);
+    await challengeFor(withdrawal.id);
+    const stale = await passkey.sign(new Uint8Array(32).fill(1));
+
+    let res = await submitRoute(post({ transferId: withdrawal.id, passkey: sent(stale) }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("bad_signature");
+
+    res = await submitRoute(post({ transferId: withdrawal.id, signature: "AA".repeat(44) }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("passkey_needed");
+
+    res = await submitRoute(post({ transferId: withdrawal.id, passkey: { authenticatorData: "", clientDataJson: "x" } }));
+    expect(res.status).toBe(400);
+    expect(chain.submitProveControl).not.toHaveBeenCalled();
+  });
+
+  it("asks a normal account for its signature, not a passkey's answer", async () => {
+    const passkey = await createSoftwarePasskey();
+    const withdrawal = await startWithdrawal("1500", Keypair.random().publicKey());
+    const issued = await challengeFor(withdrawal.id);
+    const assertion = await passkey.sign(passkeyChallenge(issued.authEntry.preimageXdr));
+    const res = await submitRoute(post({ transferId: withdrawal.id, passkey: sent(assertion) }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("signature_needed");
+  });
+
+  it("explains when the wallet's own check refuses the passkey", async () => {
+    chain.submitProveControl.mockRejectedValueOnce(
+      new Error("simulation failed: HostError: Error(Crypto, InvalidInput) ... Error(Auth, InvalidAction)"),
+    );
+    const { res } = await provedWithPasskey();
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: "wallet_cannot_authorize", error: expect.stringContaining("passkey") });
+  });
+
+  it("pays through the token contract, with no memo", async () => {
+    const { withdrawal } = await provedWithPasskey();
+    const paid: Withdrawal = await (await payRoute(post({}), params(withdrawal.id))).json();
+    expect(paid).toMatchObject({ status: "paid", payment: { txHash: PAY_TX } });
+    expect(chain.payContract).toHaveBeenCalledWith({ destination: passkeyWallet, amount: "1500.0000000" });
+    expect(chain.pay).not.toHaveBeenCalled();
+    expect(chain.accountState).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/transfers/[id] and /api/config", () => {
   it("returns a transfer's state, and 404 for an unknown one", async () => {
     const withdrawal = await startWithdrawal("1500", Keypair.random().publicKey());
@@ -432,7 +597,12 @@ describe("GET /api/transfers/[id] and /api/config", () => {
       exchange: { id: "exchange_a", account: exchangeA.publicKey() },
       exchangeB: { id: "exchange_b", account: exchangeB.publicKey() },
       demoWallet: { address: ana.publicKey() },
-      demoeur: { code: "DEMOEUR", issuer: issuer.publicKey() },
+      demoeur: {
+        code: "DEMOEUR",
+        issuer: issuer.publicKey(),
+        contract: new Asset("DEMOEUR", issuer.publicKey()).contractId(Networks.TESTNET),
+      },
+      passkeyWalletWasmHash: WALLET_CODE,
     });
     for (const secret of [exchangeA.secret(), exchangeB.secret(), ana.secret(), exchangeABox, exchangeBBox]) {
       expect(text).not.toContain(secret);
