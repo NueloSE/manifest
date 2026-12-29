@@ -29,6 +29,11 @@ export function exchangeConsole(id: string): string | null {
   return DEMO_EXCHANGES[id]?.console ?? null;
 }
 
+/** Whether `value` is a transfer ID: a non-zero u64 in decimal, as the registry and memo IDs take it. */
+export function isTransferId(value: string): boolean {
+  return /^[1-9]\d{0,19}$/.test(value) && BigInt(value) < 2n ** 64n;
+}
+
 export type TransferStatus = "ready" | "record_sent" | "committed" | "accepted" | "rejected" | "paid";
 
 /** The words both consoles use for each status. */

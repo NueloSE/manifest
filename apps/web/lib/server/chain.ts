@@ -5,6 +5,7 @@
 import "server-only";
 import {
   Asset,
+  Contract,
   FeeBumpTransaction,
   Keypair,
   Memo,
@@ -17,6 +18,7 @@ import {
 } from "@stellar/stellar-sdk";
 import {
   RegistryClient,
+  bytesToHex,
   getTransfer,
   getVasp,
   isCleared,
@@ -95,6 +97,8 @@ export interface Chain {
   ): Promise<FoundEvent | null>;
   /** A successful transaction's payments and memo; null when there's no such successful transaction. */
   getPayment(txHash: string): Promise<PaymentFacts | null>;
+  /** The registry's admin, and the hash of the wasm its instance runs (null for code that isn't wasm). */
+  registryInfo(): Promise<{ admin: string; wasmHash: string | null }>;
 }
 
 export function getChain(config: ServerConfig): Chain {
@@ -237,6 +241,20 @@ export function getChain(config: ServerConfig): Chain {
         memoId: tx.memo.type === "id" ? String(tx.memo.value) : null,
         payments,
       };
+    },
+
+    async registryInfo() {
+      const [{ result: admin }, { entries }] = await Promise.all([
+        registry.admin(),
+        // The contract's instance entry names the code it runs by the code's SHA-256.
+        server.getLedgerEntries(new Contract(config.registryId).getFootprint()),
+      ]);
+      const data = entries[0]?.val;
+      if (data?.type !== "contractData") throw new Error(`Stellar has no contract ${config.registryId}`);
+      const value = data.contractData.val;
+      const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
+      const wasmHash = executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
+      return { admin, wasmHash };
     },
   };
 }

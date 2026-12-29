@@ -179,11 +179,35 @@ export interface SubmitTransactionParams {
   /** Extra signers, such as the source accounts of individual operations. */
   signers?: Keypair[];
   memo?: Memo;
+  /** The wait before the first resend after a sequence clash; later ones wait longer. Tests set 0. */
+  retryDelayMs?: number;
+}
+
+/** How many times a transaction is built and sent before a sequence clash counts as a failure. */
+export const SEND_ATTEMPTS = 5;
+
+/**
+ * Whether the network refused a transaction only because another one from
+ * the same account got there first, so building it again with a fresh
+ * sequence number can work. When several people run the demo at once, their
+ * transactions share the exchange's account.
+ *
+ *   TRY_AGAIN_LATER    the account already has a transaction waiting in the queue
+ *   txBadSeq           that transaction landed and took the sequence number
+ *   txInsufficientFee  it's waiting with the same sequence number, and replacing
+ *                      it would take a fee ten times as high
+ */
+export function isSequenceClash(sent: rpc.Api.SendTransactionResponse): boolean {
+  if (sent.status === "TRY_AGAIN_LATER") return true;
+  const code = sent.status === "ERROR" ? sent.errorResult?.result.type : undefined;
+  return code === "txBadSeq" || code === "txInsufficientFee";
 }
 
 /**
  * Builds, simulates (for contract calls), signs and sends a transaction
- * through RPC, then waits for it to land. Throws with the reason when it
+ * through RPC, then waits for it to land. If another transaction from the
+ * same account got in first, it builds it again with a fresh sequence number
+ * and resends it, up to SEND_ATTEMPTS times. Throws with the reason when it
  * doesn't succeed.
  */
 export async function submitTransaction({
@@ -193,27 +217,40 @@ export async function submitTransaction({
   operations,
   signers = [],
   memo,
+  retryDelayMs = 1500,
 }: SubmitTransactionParams): Promise<SubmittedTransaction> {
-  const account = await server.getAccount(source.publicKey());
-  const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase }).setTimeout(120);
-  for (const operation of operations) builder.addOperation(operation);
-  if (memo) builder.addMemo(memo);
-  let tx = builder.build();
-
   // Contract calls need simulation for their footprint and resource fee.
   // prepareTransaction keeps auth entries that are already signed.
   const isContractCall = operations.some((op) => op.body.type === "invokeHostFunction");
-  if (isContractCall) tx = await server.prepareTransaction(tx);
 
-  tx.sign(source, ...signers);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") {
-    const detail = sent.errorResult ? ` (${sent.errorResult.result.type})` : "";
-    throw new Error(`The network refused the transaction: ${sent.status}${detail}`);
+  let sent: rpc.Api.SendTransactionResponse;
+  for (let attempt = 1; ; attempt++) {
+    // The account is read each time, for its current sequence number.
+    const account = await server.getAccount(source.publicKey());
+    const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase }).setTimeout(120);
+    for (const operation of operations) builder.addOperation(operation);
+    if (memo) builder.addMemo(memo);
+    let tx = builder.build();
+    if (isContractCall) tx = await server.prepareTransaction(tx);
+    tx.sign(source, ...signers);
+
+    sent = await server.sendTransaction(tx);
+    if (sent.status === "PENDING" || sent.status === "DUPLICATE") break;
+    if (!isSequenceClash(sent) || attempt >= SEND_ATTEMPTS) {
+      const detail = sent.errorResult ? ` (${sent.errorResult.result.type})` : "";
+      throw new Error(`The network refused the transaction: ${sent.status}${detail}`);
+    }
+    // A ledger closes about every 5 seconds; waiting longer each time, with
+    // a random part, keeps two senders from clashing again in step.
+    await sleep(retryDelayMs * attempt + Math.random() * retryDelayMs);
   }
   const final = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new Error(`Transaction ${sent.hash} did not succeed: ${final.status}`);
   }
   return { hash: sent.hash, ledger: final.ledger };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }

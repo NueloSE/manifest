@@ -352,6 +352,42 @@ export function nonTestIds(record: TravelRuleRecord): string[] {
   return found;
 }
 
+/** Fields that hold codes, such as "LEGL" or "HOME", rather than details about a person. */
+const CODE_FIELDS = new Set([
+  "naturalPersonNameIdentifierType",
+  "legalPersonNameIdentifierType",
+  "addressType",
+  "nationalIdentifierType",
+]);
+/** Shorter text, such as a country code, can turn up in any bytes by chance. */
+const MIN_DETAIL_LENGTH = 4;
+
+/**
+ * The record's personal details as text, for checking that a transaction
+ * holds none of them: each string about the originator or the beneficiary
+ * (names, ID and customer numbers, birth dates and places, addresses) of at
+ * least 4 characters, once each. Codes and Stellar addresses are left out: a
+ * payment names its destination on-chain anyway.
+ */
+export function personalDetails(record: TravelRuleRecord): string[] {
+  const found = new Set<string>();
+  const walk = (value: unknown, field?: string): void => {
+    if (field !== undefined && CODE_FIELDS.has(field)) return;
+    if (typeof value === "string") {
+      const text = value.trim();
+      const isAddress = StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
+      if (text.length >= MIN_DETAIL_LENGTH && !isAddress) found.add(text);
+    } else if (Array.isArray(value)) {
+      value.forEach((item) => walk(item));
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, item] of Object.entries(value)) walk(item, key);
+    }
+  };
+  walk(record.ivms101.originator);
+  walk(record.ivms101.beneficiary);
+  return [...found];
+}
+
 // --- Parsing one from untrusted JSON -----------------------------------------
 
 /** A record that isn't in the expected shape; `path` says where. */

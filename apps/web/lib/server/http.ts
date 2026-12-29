@@ -2,6 +2,7 @@
 // message, JSON body parsing, and a wrapper that turns errors into responses.
 
 import "server-only";
+import { isTransferId } from "@/lib/transfer";
 import { SetupNeededError } from "./config";
 
 /** An error the caller can act on: its message is shown to the user as is. */
@@ -27,7 +28,7 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
 
 /** Reads a transfer ID: a u64 in decimal. */
 export function transferIdFrom(value: unknown): string {
-  if (typeof value !== "string" || !/^[1-9]\d{0,19}$/.test(value) || BigInt(value) >= 2n ** 64n) {
+  if (typeof value !== "string" || !isTransferId(value)) {
     throw new ApiError(400, "bad_request", "transferId must be a transfer ID, such as the one the withdrawal returned.");
   }
   return value;

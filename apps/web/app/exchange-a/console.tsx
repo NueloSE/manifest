@@ -10,10 +10,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
+import { CARD } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { TransferStatusBadge } from "@/components/status-badge";
 import { Step, StepList, type StepState } from "@/components/steps";
+import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { RequestError, getJson, postJson } from "@/lib/api";
 import { formatAssetAmount, formatEuros, formatWholeEuros } from "@/lib/format";
@@ -28,9 +30,7 @@ export interface CustomerOption {
 
 /** How often to ask for the other exchange's decision while one is pending. */
 const POLL_MS = 3_000;
-const CARD = "flex flex-col gap-5 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xs sm:p-6";
 const AMOUNT_RULE = `Enter an amount from €0.01 to ${formatWholeEuros(MAX_WITHDRAWAL_EUR)}, with at most 2 decimals.`;
-const LINK = `-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 font-medium text-foreground underline decoration-input underline-offset-4 hover:decoration-foreground ${focusRing}`;
 
 export function ExchangeAConsole({
   initial,
@@ -454,7 +454,7 @@ function TransferCard({
             key.
           </p>
           <p>
-            <a href={transfer.counterparty.tomlUrl} target="_blank" rel="noreferrer" className={LINK}>
+            <a href={transfer.counterparty.tomlUrl} target="_blank" rel="noreferrer" className={linkClass}>
               View its stellar.toml
               <ExternalLink aria-hidden className="size-3.5 shrink-0" />
               <span className="sr-only"> (opens in a new tab)</span>
@@ -540,7 +540,7 @@ function TransferCard({
               </p>
               {receiverConsole && (
                 <p>
-                  <a href={receiverConsole} target="_blank" rel="noreferrer" className={LINK}>
+                  <a href={receiverConsole} target="_blank" rel="noreferrer" className={linkClass}>
                     Open {receiver}&apos;s console
                     <ExternalLink aria-hidden className="size-3.5 shrink-0" />
                     <span className="sr-only"> (opens in a new tab)</span>
@@ -607,6 +607,7 @@ function TransferCard({
           </Disclosure>
         )}
       </div>
+      <TextLink href={`/transfers/${id}`}>Open its timeline</TextLink>
     </article>
   );
 }

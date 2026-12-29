@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import {
   checkRecord,
   DEMO_EXCHANGES,
@@ -13,6 +13,7 @@ import {
   parseRecord,
   personCountry,
   personName,
+  personalDetails,
   RecordFormatError,
   recordParties,
   type NaturalPerson,
@@ -188,6 +189,36 @@ describe("nonTestIds", () => {
       "ivms101.beneficiary.accountNumber[2]",
       "ivms101.originator.originatorPersons[0].naturalPerson.nationalIdentification",
     ]);
+  });
+});
+
+describe("personalDetails", () => {
+  it("lists what a transaction must not hold: names, IDs, dates and addresses, but no codes or Stellar addresses", () => {
+    const details = personalDetails(anaToLucas());
+    expect(details).toEqual(
+      expect.arrayContaining([
+        "Ejemplo Costa",
+        "TEST12345678Z",
+        "TEST-A-1001",
+        "TEST-A-ACC-1001",
+        "1991-03-14",
+        "Madrid, Spain",
+        "Calle de la Prueba",
+        "28013",
+        "Madrid",
+      ]),
+    );
+    expect(details).not.toContain("LEGL");
+    expect(details).not.toContain("HOME");
+    expect(details).not.toContain("IDCD");
+    expect(details).not.toContain("ES");
+    expect(details.some((text) => StrKey.isValidEd25519PublicKey(text))).toBe(false);
+    expect(new Set(details).size).toBe(details.length);
+  });
+
+  it("covers both people in the record", () => {
+    const lucas = fakeCustomer("lucas");
+    expect(personalDetails(anaToLucas())).toEqual(expect.arrayContaining([lucas.familyName, lucas.customerId]));
   });
 });
 

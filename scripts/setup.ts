@@ -8,12 +8,13 @@
 //      code already on testnet, so no Rust is needed.
 //   4. Exchange A and Exchange B join the registry, each linking its account.
 //   5. DEMOEUR, a demo euro: trustlines for both exchanges and Ana, and
-//      1,000,000 DEMOEUR for Exchange A to pay withdrawals with.
+//      100,000,000 DEMOEUR for Exchange A to pay with.
 //
-// Run it again to finish an interrupted setup: it checks the chain and skips
-// whatever is done. `npm run setup -- --fresh` starts over with new accounts
-// and a new registry. It prints public addresses and transaction hashes,
-// never a secret key.
+// Run it again to finish an interrupted setup, or to refill Exchange A's
+// DEMOEUR: it checks the chain and skips whatever is done. `npm run setup --
+// --fresh` starts over with new accounts and a new registry, and
+// `--settings=PATH` writes the settings to PATH instead. It prints public
+// addresses and transaction hashes, never a secret key.
 
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -24,13 +25,19 @@ import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
 import { RegistryClient, bytesToBase64, bytesToHex, sha256, submitTransaction, testnet } from "@manifest/sdk";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const envFile = resolve(root, "apps/web/.env.local");
+// --settings=PATH writes the settings elsewhere, such as for a deployment
+// that needs its own accounts and registry. (Not --env-file: Node takes that
+// flag for itself, wherever it appears.)
+const settingsArg = process.argv.find((arg) => arg.startsWith("--settings="))?.slice("--settings=".length);
+const envFile = settingsArg ? resolve(settingsArg) : resolve(root, "apps/web/.env.local");
 const localWasm = resolve(root, "target/wasm32v1-none/release/manifest_registry.wasm");
 const fresh = process.argv.includes("--fresh");
 
 const { networkPassphrase, rpcUrl } = testnet;
 const server = new rpc.Server(rpcUrl);
-const DEMOEUR_SUPPLY = "1000000";
+/** Exchange A's DEMOEUR float. Setup refills it whenever it falls below a tenth, so a busy demo can't drain it for good. */
+const DEMOEUR_FLOAT = 100_000_000n;
+const STROOPS_PER_UNIT = 10_000_000n;
 
 const accounts = {
   admin: { env: "REGISTRY_ADMIN_SECRET_KEY", label: "Registry admin" },
@@ -64,7 +71,8 @@ async function main(): Promise<void> {
     if (!env.get(name)) env.set(name, bytesToBase64(crypto.getRandomValues(new Uint8Array(32))));
   }
   for (const exchange of exchanges) {
-    if (!env.get(exchange.homeEnv)) env.set(exchange.homeEnv, exchange.home);
+    // A deployment passes its own, such as EXCHANGE_A_HOME_DOMAIN=example.com/exchange-a.
+    if (!env.get(exchange.homeEnv)) env.set(exchange.homeEnv, process.env[exchange.homeEnv]?.trim() || exchange.home);
   }
   env.set("DEMOEUR_ISSUER", keys.issuer.publicKey());
   env.save();
@@ -100,7 +108,7 @@ async function main(): Promise<void> {
   await retrying("DEMOEUR", () => ensureDemoeur(keys));
 
   console.log(`\nDone. Keys are in ${relative(root, envFile)}: git ignores it; never commit or share it.`);
-  console.log("Next: npm run dev, then open http://localhost:3000: story 1 at /ana, story 2 at /exchange-a and /exchange-b");
+  if (!settingsArg) console.log("Next: npm run dev, then open http://localhost:3000; the guided demo is at /demo");
 }
 
 /** A problem setup can't fix by trying again. */
@@ -280,16 +288,33 @@ async function ensureDemoeur(keys: Record<Role, Keypair>): Promise<void> {
       signers.push(holder);
     }
   });
-  if (!balances[0]) {
-    operations.push(Operation.payment({ destination: keys.exchangeA.publicKey(), asset: demoeur, amount: DEMOEUR_SUPPLY }));
+  const held = balances[0] ?? 0n;
+  const float = DEMOEUR_FLOAT * STROOPS_PER_UNIT;
+  const topUp = held < float / 10n ? float - held : 0n;
+  if (topUp > 0n) {
+    operations.push(Operation.payment({ destination: keys.exchangeA.publicKey(), asset: demoeur, amount: units(topUp) }));
   }
   if (operations.length === 0) {
-    step(5, "DEMOEUR is already issued, with trustlines for both exchanges and Ana");
+    step(5, `DEMOEUR is already issued, with trustlines for both exchanges and Ana; Exchange A holds ${whole(held)}`);
     return;
   }
   const sent = await submitTransaction({ server, source: keys.issuer, networkPassphrase, operations, signers });
-  step(5, "DEMOEUR issued: trustlines for both exchanges and Ana, and 1,000,000 DEMOEUR for Exchange A");
+  const done = [
+    signers.length > 0 && `trustlines for ${signers.length} account(s)`,
+    topUp > 0n && `Exchange A's float ${held > 0n ? "refilled" : "issued"}: ${whole(held + topUp)} DEMOEUR`,
+  ].filter(Boolean);
+  step(5, `DEMOEUR: ${done.join("; ")}`);
   console.log(`     ${explorer("tx", sent.hash)}`);
+}
+
+/** Stroops as whole units, for people: 1000000000000000 → "100,000,000". */
+function whole(stroops: bigint): string {
+  return (stroops / STROOPS_PER_UNIT).toLocaleString("en");
+}
+
+/** Stroops as a Stellar amount: 1000000000000000 → "100000000.0000000". */
+function units(stroops: bigint): string {
+  return `${stroops / STROOPS_PER_UNIT}.${(stroops % STROOPS_PER_UNIT).toString().padStart(7, "0")}`;
 }
 
 /** The account's DEMOEUR balance in stroops, or null without a trustline. */
@@ -312,8 +337,9 @@ interface EnvFile {
 }
 
 /**
- * apps/web/.env.local: keeps the lines it doesn't own and updates the rest.
- * With --fresh, it first copies the old file aside and forgets its values.
+ * The env file (apps/web/.env.local unless --settings says otherwise): keeps
+ * the lines it doesn't own and updates the rest. With --fresh, it first
+ * copies the old file aside and forgets its values.
  */
 function loadEnv(): EnvFile {
   const lines = existsSync(envFile) ? readFileSync(envFile, "utf8").split("\n") : [];

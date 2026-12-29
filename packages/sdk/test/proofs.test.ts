@@ -7,6 +7,7 @@ import {
   proveControlInvocation,
   sha256,
   signAuthEntryPreimage,
+  SEND_ATTEMPTS,
   submitProveControl,
   submitTransaction,
   verifyAuthEntrySignature,
@@ -111,17 +112,45 @@ describe("prove_control arguments", () => {
 });
 
 /** A stand-in for rpc.Server that records what it was sent. */
-function fakeServer(outcome: { send?: string; poll?: string } = {}) {
-  const seen: { prepared?: Transaction; sent?: Transaction } = {};
+type SendOutcome = "PENDING" | "DUPLICATE" | "ERROR" | "TRY_AGAIN_LATER" | "txBadSeq" | "txInsufficientFee";
+
+/** A refusal as RPC reports it; a result code stands for an ERROR with that code. */
+function sendResponse(outcome: SendOutcome) {
+  if (outcome !== "txBadSeq" && outcome !== "txInsufficientFee") return { status: outcome, hash: "ab".repeat(32) };
+  const errorResult = new xdr.TransactionResult({
+    feeCharged: xdr.Int64.fromString("100"),
+    result: outcome === "txBadSeq" ? xdr.TransactionResultResult.txBadSeq() : xdr.TransactionResultResult.txInsufficientFee(),
+    ext: xdr.TransactionResultExt.v0(),
+  });
+  return { status: "ERROR", hash: "ab".repeat(32), errorResult };
+}
+
+/**
+ * An RPC server that answers each send with the next of `sends` (the last
+ * one repeats), and counts the sequence number up as transactions land.
+ */
+function fakeServer(outcome: { send?: SendOutcome; sends?: SendOutcome[]; poll?: string } = {}) {
+  const sends = outcome.sends ?? [outcome.send ?? "PENDING"];
+  const seen: { prepared?: Transaction; sent?: Transaction; sentAll: Transaction[]; accountReads: number } = {
+    sentAll: [],
+    accountReads: 0,
+  };
+  let sequence = 100n;
   const server = {
-    getAccount: async (address: string) => new Account(address, "100"),
+    getAccount: async (address: string) => {
+      seen.accountReads++;
+      return new Account(address, String(sequence));
+    },
     prepareTransaction: async (tx: Transaction) => {
       seen.prepared = tx;
       return tx;
     },
     sendTransaction: async (tx: Transaction) => {
       seen.sent = tx;
-      return { status: outcome.send ?? "PENDING", hash: "ab".repeat(32) };
+      seen.sentAll.push(tx);
+      // Another sender's transaction lands in between, using up a sequence number.
+      sequence++;
+      return sendResponse(sends[Math.min(seen.sentAll.length - 1, sends.length - 1)]!);
     },
     pollTransaction: async () => ({ status: outcome.poll ?? rpc.Api.GetTransactionStatus.SUCCESS, ledger: 4242 }),
   } as unknown as rpc.Server;
@@ -166,23 +195,49 @@ describe("submitProveControl", () => {
 
 describe("submitTransaction", () => {
   const source = Keypair.random();
+  const send = (server: rpc.Server) =>
+    submitTransaction({ server, source, networkPassphrase, operations: [], retryDelayMs: 0 });
 
   it("throws when the network refuses the transaction", async () => {
-    const { server } = fakeServer({ send: "ERROR" });
-    await expect(submitTransaction({ server, source, networkPassphrase, operations: [] })).rejects.toThrow(/refused/);
+    const { server, seen } = fakeServer({ send: "ERROR" });
+    await expect(send(server)).rejects.toThrow(/refused/);
+    expect(seen.sentAll).toHaveLength(1);
   });
 
   it("throws when the transaction fails on-chain", async () => {
     const { server } = fakeServer({ poll: rpc.Api.GetTransactionStatus.FAILED });
-    await expect(submitTransaction({ server, source, networkPassphrase, operations: [] })).rejects.toThrow(
-      /did not succeed: FAILED/,
-    );
+    await expect(send(server)).rejects.toThrow(/did not succeed: FAILED/);
   });
 
   it("skips simulation for classic operations", async () => {
     const { server, seen } = fakeServer();
-    await submitTransaction({ server, source, networkPassphrase, operations: [] });
+    await send(server);
     expect(seen.prepared).toBeUndefined();
     expect(seen.sent?.source).toBe(source.publicKey());
+  });
+
+  it.each<SendOutcome>(["TRY_AGAIN_LATER", "txBadSeq", "txInsufficientFee"])(
+    "sends again with a fresh sequence number after %s, when another transaction from the account got in first",
+    async (clash) => {
+      const { server, seen } = fakeServer({ sends: [clash, "PENDING"] });
+      await expect(send(server)).resolves.toEqual({ hash: "ab".repeat(32), ledger: 4242 });
+      expect(seen.sentAll).toHaveLength(2);
+      expect(seen.accountReads).toBe(2);
+      const [first, second] = seen.sentAll.map((tx) => BigInt(tx.sequence));
+      expect(second).toBeGreaterThan(first!);
+      expect(seen.sentAll[1]!.signatures).toHaveLength(1);
+    },
+  );
+
+  it(`gives up after ${SEND_ATTEMPTS} clashes in a row`, async () => {
+    const { server, seen } = fakeServer({ send: "TRY_AGAIN_LATER" });
+    await expect(send(server)).rejects.toThrow(/refused the transaction: TRY_AGAIN_LATER/);
+    expect(seen.sentAll).toHaveLength(SEND_ATTEMPTS);
+  });
+
+  it("doesn't resend after other refusals", async () => {
+    const { server, seen } = fakeServer({ sends: ["ERROR", "PENDING"] });
+    await expect(send(server)).rejects.toThrow(/refused the transaction: ERROR/);
+    expect(seen.sentAll).toHaveLength(1);
   });
 });

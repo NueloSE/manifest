@@ -22,7 +22,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FeeBumpTransaction, Keypair, StrKey, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
+import { FeeBumpTransaction, Keypair, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 import {
   RegistryClient,
   bytesToHex,
@@ -31,6 +31,7 @@ import {
   hexToBytes,
   isCleared,
   payloadHash,
+  personalDetails,
   signSep53Message,
   testnet,
   vaspOf,
@@ -129,27 +130,6 @@ async function paymentOnChain(hash: string, networkPassphrase: string) {
   };
 }
 
-/**
- * The record's personal data and amount, as text a transaction could carry:
- * names, ID and account numbers, addresses, dates. Stellar addresses are left
- * out, since the commit is signed by Exchange A's account.
- */
-function recordStrings(record: TravelRuleRecord): string[] {
-  const found: string[] = [record.transfer.amount];
-  const walk = (value: unknown): void => {
-    if (typeof value === "string") {
-      if (value.length >= 6 && !StrKey.isValidEd25519PublicKey(value)) found.push(value);
-    } else if (Array.isArray(value)) {
-      value.forEach(walk);
-    } else if (typeof value === "object" && value !== null) {
-      Object.values(value).forEach(walk);
-    }
-  };
-  walk(record.ivms101.originator);
-  walk(record.ivms101.beneficiary);
-  return found;
-}
-
 async function story1(
   label: string,
   config: Config,
@@ -226,7 +206,9 @@ async function story2(
   );
   const commitTx = await transactionOnChain(sent.commit!.txHash);
   const stored = Buffer.concat([commitTx.envelopeXdr.toXDR(), commitTx.resultMetaXdr.toXDR()]);
-  const leaked = recordStrings(created.record).filter((text) => stored.includes(Buffer.from(text, "utf8")));
+  const leaked = [created.record.transfer.amount, ...personalDetails(created.record)].filter((text) =>
+    stored.includes(Buffer.from(text, "utf8")),
+  );
   check(leaked.length === 0, "the commit transaction carries no names, ID numbers, addresses or amount");
 
   const inbox = await api<InboxEntry[]>(`/api/vasps/${b.id}/inbox`);

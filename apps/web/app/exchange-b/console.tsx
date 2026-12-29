@@ -10,11 +10,13 @@
 import { Check, Clock, ExternalLink, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert } from "@/components/alert";
-import { Button, focusRing } from "@/components/button";
+import { Button } from "@/components/button";
+import { CARD } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { InboxStatusBadge } from "@/components/status-badge";
 import { Step, StepList } from "@/components/steps";
+import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { getJson, postJson } from "@/lib/api";
 import { formatAssetAmount } from "@/lib/format";
@@ -24,8 +26,6 @@ import { usePoll } from "@/lib/use-poll";
 /** While a record waits for its hash or its payment, look often; otherwise, now and then for new records. */
 const FAST_MS = 3_000;
 const SLOW_MS = 15_000;
-const CARD = "flex flex-col gap-5 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xs sm:p-6";
-const LINK = `-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 font-medium text-foreground underline decoration-input underline-offset-4 hover:decoration-foreground ${focusRing}`;
 
 export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial: InboxView[] }) {
   const [entries, setEntries] = useState(initial);
@@ -101,7 +101,7 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
             first.
           </p>
           {senderConsole && (
-            <a href={senderConsole} target="_blank" rel="noreferrer" className={`${LINK} text-sm`}>
+            <a href={senderConsole} target="_blank" rel="noreferrer" className={`${linkClass} text-sm`}>
               Open Exchange A&apos;s console
               <ExternalLink aria-hidden className="size-3.5 shrink-0" />
               <span className="sr-only"> (opens in a new tab)</span>
@@ -203,7 +203,7 @@ function InboxCard({
               stellar.toml, so nobody else could have sealed it.
             </p>
             <p>
-              <a href={entry.senderToml} target="_blank" rel="noreferrer" className={LINK}>
+              <a href={entry.senderToml} target="_blank" rel="noreferrer" className={linkClass}>
                 View {sender}&apos;s stellar.toml
                 <ExternalLink aria-hidden className="size-3.5 shrink-0" />
                 <span className="sr-only"> (opens in a new tab)</span>
@@ -360,6 +360,7 @@ function InboxCard({
           </p>
         </Disclosure>
       </div>
+      <TextLink href={`/transfers/${transferId}`}>Open its timeline</TextLink>
     </article>
   );
 }

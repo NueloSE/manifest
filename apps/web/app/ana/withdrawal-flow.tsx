@@ -10,7 +10,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
+import { CARD } from "@/components/card";
 import { StatusBadge } from "@/components/status-badge";
+import { TextLink } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { RequestError, getJson, postJson } from "@/lib/api";
 import { formatAssetAmount, formatEuros, formatWholeEuros, truncateMiddle } from "@/lib/format";
@@ -46,7 +48,6 @@ interface Problem {
   calm?: boolean;
 }
 
-const CARD = "flex flex-col gap-5 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xs sm:p-6";
 const PROVING: Step[] = ["challenge", "signing", "submitting", "verifying"];
 const THRESHOLD = formatWholeEuros(PROOF_THRESHOLD_EUR);
 const AMOUNT_RULE = `Enter an amount from €0.01 to ${formatWholeEuros(MAX_WITHDRAWAL_EUR)}, with at most 2 decimals.`;
@@ -580,6 +581,9 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                     <p className="text-pretty text-muted-foreground">
                       Its memo ID is the transfer ID, so Exchange A can match the payment to this withdrawal.
                     </p>
+                    <div>
+                      <TextLink href={`/transfers/${withdrawal.id}`}>See every step, and re-check it against Stellar</TextLink>
+                    </div>
                   </div>
                 </div>
               ) : step === "paying" ? (

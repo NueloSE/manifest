@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAssetAmount, formatEuros, formatWholeEuros, truncateMiddle } from "@/lib/format";
+import { formatAssetAmount, formatDateTime, formatElapsed, formatEuros, formatWholeEuros, truncateMiddle } from "@/lib/format";
 import { errorText, isUserRejection } from "@/lib/wallet";
 
 describe("formatEuros", () => {
@@ -65,5 +65,23 @@ describe("wallet errors", () => {
     expect(errorText(new Error("boom"))).toBe("boom");
     expect(errorText({ code: -3, message: "Please set the wallet first" })).toBe("Please set the wallet first");
     expect(errorText("plain")).toBe("plain");
+  });
+});
+
+describe("formatDateTime", () => {
+  it("writes a time in UTC, the same on the server and in the browser", () => {
+    expect(formatDateTime("2026-12-29T10:33:05.123Z")).toBe("29 Dec 2026, 10:33:05 UTC");
+    expect(formatDateTime("2027-01-01T00:00:00Z")).toBe("1 Jan 2027, 00:00:00 UTC");
+  });
+});
+
+describe("formatElapsed", () => {
+  it("writes seconds, minutes or hours since the start", () => {
+    expect(formatElapsed(0)).toBe("+0 s");
+    expect(formatElapsed(6.4)).toBe("+6 s");
+    expect(formatElapsed(60)).toBe("+1 min");
+    expect(formatElapsed(125)).toBe("+2 min 5 s");
+    expect(formatElapsed(3600 + 180)).toBe("+1 h 3 min");
+    expect(formatElapsed(-2)).toBe("+0 s");
   });
 });

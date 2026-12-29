@@ -29,3 +29,29 @@ export function formatAssetAmount(amount: string, asset: string): string {
 export function truncateMiddle(text: string, chars = 4): string {
   return text.length <= chars * 2 + 1 ? text : `${text.slice(0, chars)}…${text.slice(-chars)}`;
 }
+
+// A fixed locale and time zone, so the server and the browser render the same text.
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  timeZone: "UTC",
+});
+
+/** An ISO 8601 time as "29 Dec 2026, 10:33:15 UTC". */
+export function formatDateTime(iso: string): string {
+  return `${DATE_TIME.format(new Date(iso))} UTC`;
+}
+
+/** Seconds since a start, as "+0 s", "+6 s", "+2 min 5 s" or "+1 h 3 min". */
+export function formatElapsed(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `+${s} s`;
+  if (s < 3600) return `+${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
+  const minutes = Math.floor((s % 3600) / 60);
+  return `+${Math.floor(s / 3600)} h${minutes ? ` ${minutes} min` : ""}`;
+}
