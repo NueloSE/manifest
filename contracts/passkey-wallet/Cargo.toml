@@ -1,0 +1,22 @@
+[package]
+name = "manifest-passkey-wallet"
+version = "0.1.0"
+description = "Manifest passkey wallet: a Stellar smart account that one WebAuthn passkey controls"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+# Signs WebAuthn assertions in tests, as a passkey would. The Soroban host
+# already uses it to verify secp256r1 signatures.
+p256 = { version = "0.13", features = ["ecdsa"] }
+# The registry, so a test can prove control through it with a passkey.
+manifest-registry = { path = "../registry" }

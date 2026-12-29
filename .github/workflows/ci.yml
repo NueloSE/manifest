@@ -29,17 +29,23 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
-      - name: Build the contract
+      - name: Build the contracts
         run: stellar contract build
-      - name: Print the wasm hash
+      - name: Print the wasm hashes
         run: sha256sum target/wasm32v1-none/release/*.wasm
-      # Testnet runs this file. Builds are platform-specific (a macOS build
+      # Testnet runs these files. Builds are platform-specific (a macOS build
       # hashes differently), so deploys use CI's build, which anyone can check.
-      - name: Keep the wasm for deployment
+      - name: Keep the registry wasm for deployment
         uses: actions/upload-artifact@v7
         with:
           name: manifest-registry-wasm
           path: target/wasm32v1-none/release/manifest_registry.wasm
+          if-no-files-found: error
+      - name: Keep the passkey wallet wasm for deployment
+        uses: actions/upload-artifact@v7
+        with:
+          name: manifest-passkey-wallet-wasm
+          path: target/wasm32v1-none/release/manifest_passkey_wallet.wasm
           if-no-files-found: error
       - uses: actions/setup-node@v7
         with:
@@ -52,8 +58,8 @@ jobs:
           git diff --exit-code -- packages/sdk/src/generated
 
   attest:
-    name: Attest the contract build
-    # On pushes to main, sign GitHub's record that this run built the wasm
+    name: Attest the contract builds
+    # On pushes to main, sign GitHub's record that this run built each wasm
     # (check it with `gh attestation verify`). This job runs no build code
     # and is the only one that can get the signing token.
     needs: contract
@@ -68,10 +74,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: manifest-registry-wasm
-      - name: Attest the wasm's build provenance
+      - uses: actions/download-artifact@v8
+        with:
+          name: manifest-passkey-wallet-wasm
+      - name: Attest the registry wasm's build provenance
         uses: actions/attest@v4
         with:
           subject-path: manifest_registry.wasm
+      - name: Attest the passkey wallet wasm's build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: manifest_passkey_wallet.wasm
 
   web:
     name: Library and web app (Node)
