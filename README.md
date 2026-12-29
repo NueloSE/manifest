@@ -8,7 +8,7 @@ Built for Stellar Hacks: Full Orbit. Everything runs on Stellar testnet, with de
 
 ## Try it in 2 minutes
 
-1. Open the [guided demo](https://manifest-seven-zeta.vercel.app/demo) and press **Run the guided demo**. You need no wallet: demo accounts sign. Ten steps run both stories on testnet, five of them transactions, in under a minute, and each step links its transaction on Stellar Expert.
+1. Open the [guided demo](https://manifest-seven-zeta.vercel.app/demo) and press **Run the guided demo**. You need no wallet: demo accounts sign. Ten steps run both stories on testnet, five of them transactions, in about a minute, and each step links its transaction on Stellar Expert.
 2. At the end, open either timeline and press **Re-check against Stellar**. Your browser asks Stellar's public RPC and Horizon directly, not this app, and checks each step: the proof, the record's hash, the decision, and the payment's memo, amount and order.
 3. Open the [registry page](https://manifest-seven-zeta.vercel.app/registry). It reads the contract live: both exchanges, their accounts, and whether the code the contract runs is the build CI attested. Paste any address to see which exchange holds it.
 4. To prove a wallet of your own, open [Ana's page](https://manifest-seven-zeta.vercel.app/ana) and choose your wallet (Freighter, xBull, Albedo or another that Stellar Wallets Kit supports, on testnet).
@@ -121,6 +121,15 @@ npm run generate -w @manifest/sdk   # regenerates the registry's TypeScript clie
 
 `npm run setup` makes five testnet accounts and funds them with Friendbot: the registry admin, Exchange A, Exchange B, the DEMOEUR issuer and Ana. It deploys a registry from the code already on testnet, registers both exchanges, and issues DEMOEUR, a demo euro. It prints public addresses and transaction links, never a secret key; the keys go to `apps/web/.env.local`, which git ignores ([.env.example](.env.example) lists them). Run it again to finish an interrupted setup or to refill Exchange A's DEMOEUR, or `npm run setup -- --fresh` to start over with new accounts and a new registry. If a testnet reset has removed the contract code, run `stellar contract build` first, and setup uploads it.
 
+To host a copy, as the live site does on Vercel, give setup the host's home domains and its own settings file:
+
+```bash
+EXCHANGE_A_HOME_DOMAIN=your.domain/exchange-a EXCHANGE_B_HOME_DOMAIN=your.domain/exchange-b \
+  npm run setup -- --settings=.env.live
+```
+
+Then add Upstash Redis (the Vercel Marketplace sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`), set the project's root folder to `apps/web`, and copy seven settings from `.env.live` to the host: `MANIFEST_REGISTRY_CONTRACT_ID`, `DEMOEUR_ISSUER`, `EXCHANGE_A_SECRET_KEY`, `EXCHANGE_B_SECRET_KEY`, `EXCHANGE_A_BOX_SECRET_KEY`, `EXCHANGE_B_BOX_SECRET_KEY` and `DEMO_ANA_SECRET_KEY`. The registry admin and DEMOEUR issuer keys stay with you.
+
 ## Registry contract
 
 The registry keeps the public side of the Travel Rule: which exchanges exist, which wallets proved who controls them, and each transfer's salted hash and decision. Personal data never goes on-chain, not even encrypted.
@@ -145,7 +154,7 @@ Anyone can read `admin`, `get_vasp`, `vasp_of`, `has_proof`, `get_transfer` and 
 | Upload and deploy | [upload](https://stellar.expert/explorer/testnet/tx/d56699e61db33e2cd3aa40e0e66c4c59befd8e6f3618f9ac97cb7dea8ebfcc5e), [deploy](https://stellar.expert/explorer/testnet/tx/fcae83ec79900410efab8007c9cbf919ed4c71ae2435a88d38bd3ab0b90729f4) |
 | First ownership proof | [transaction](https://stellar.expert/explorer/testnet/tx/45703cc2a498cc571729098b0845c60afd4a45afef1857cd227f4c583db21046): the wallet `GAZX7…D53L` signed only the authorization, and the exchange's account submitted it and paid the fee |
 
-`npm run setup` deploys its own instance of this same code, by its hash, so each setup has its own registry admin. The local demo below runs on [`CD5MZ7RVSRNNS5E7OZXWAHQ6KBSFWCJZMHVIP5VUA2K4KEEJZBOMKEAC`](https://stellar.expert/explorer/testnet/contract/CD5MZ7RVSRNNS5E7OZXWAHQ6KBSFWCJZMHVIP5VUA2K4KEEJZBOMKEAC).
+`npm run setup` deploys its own instance of this same code, by its hash, so each setup has its own registry admin. The live site runs on [`CAFIUHCQIVDHD55MVEG75LNNEXCHJAZFX3PYMC3CODFI3SM3QIN7FDNB`](https://stellar.expert/explorer/testnet/contract/CAFIUHCQIVDHD55MVEG75LNNEXCHJAZFX3PYMC3CODFI3SM3QIN7FDNB); its [registry page](https://manifest-seven-zeta.vercel.app/registry) checks that instance's code against CI's build.
 
 Testnet runs the wasm that CI built, not a local build. To check that the deployed code is this repo's code:
 
@@ -159,17 +168,19 @@ The last command uses the GitHub CLI; the same records are on the repo's [attest
 
 ### Transactions from the last end-to-end run
 
-`npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 29 Dec:
+`npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 29 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
 
 | Story 1 | Proof | Payment, with the transfer ID as memo ID |
 |---|---|---|
-| Ana's demo wallet, proved on Stellar | [`835a07dc…`](https://stellar.expert/explorer/testnet/tx/835a07dc904fa390fabdbb867647092848542e94efc540f782b69d02eab676fb) | [`faae4fd2…`](https://stellar.expert/explorer/testnet/tx/faae4fd26da4ac1e175beef5f824c3cd735dfcf96ddf6899123f3204d5e3a836): 1,500 DEMOEUR |
-| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`4c5648a1…`](https://stellar.expert/explorer/testnet/tx/4c5648a187e50fcea2f95474bbf51e03c0e9d369e32ec7da13fc1071bb6aec9f): 15 XLM |
+| Ana's demo wallet, proved on Stellar | [`f39ac75a…`](https://stellar.expert/explorer/testnet/tx/f39ac75a1cb6628f30841d7a13677e50f74404bfcb7f669639479885ed961cca) | [`5d67db1e…`](https://stellar.expert/explorer/testnet/tx/5d67db1eaa48eaf60b7069488d1fa45f0184ff1267d91a91ab634858477aca4f): 1,500 DEMOEUR |
+| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`c5851372…`](https://stellar.expert/explorer/testnet/tx/c5851372e2012943d18dee8d3cd1196480b85ddf9f083648f1d44d9aacdf8b5a): 15 XLM |
 
 | Story 2 | Commit (the salted hash) | Decision | Payment, with the transfer ID as memo ID |
 |---|---|---|---|
-| Ana to Lucas, €2,000, accepted | [`3040cf85…`](https://stellar.expert/explorer/testnet/tx/3040cf853a70215e1e22f5bdb9f5f5b82bc93da7b5ad5afbfac80142bddf0670) | [`d82813f2…`](https://stellar.expert/explorer/testnet/tx/d82813f24d7b3a0fdd8b10a2c2b0b029eba3666a422064a4f49b3bb045895cbd): accepted | [`3c2f9f65…`](https://stellar.expert/explorer/testnet/tx/3c2f9f65d9d9763a369162ebeb9791f056dc05802bbbbfc7934611b4d791a59f): 2,000 DEMOEUR |
-| Javier to Mariana, €750, rejected | [`97294a65…`](https://stellar.expert/explorer/testnet/tx/97294a65ea44c128261c5fad52e28222a9e42019783531b82fcd43f63401db95) | [`255a2a79…`](https://stellar.expert/explorer/testnet/tx/255a2a7962216dc32004f315c3254bdf7ead996d47f9bfed1621a98a85b2a13b): rejected | None: Exchange A won't pay |
+| Ana to Lucas, €2,000, accepted | [`ec204fc8…`](https://stellar.expert/explorer/testnet/tx/ec204fc8aa531a124b978931f1acdf2bf1a300a9bae66ad6c3aa2076ade16733) | [`ed1cd3b2…`](https://stellar.expert/explorer/testnet/tx/ed1cd3b2d45ae0ef1e1d3e6edb2e2a93aeb3b1a76fe0bbe67e25081c0b42492e): accepted | [`928b9ded…`](https://stellar.expert/explorer/testnet/tx/928b9dedefab50c80d4b24ee18c3cd4287afc1d4f0fe7120800b8f0cee98860b): 2,000 DEMOEUR |
+| Javier to Mariana, €750, rejected | [`6eb0bcd2…`](https://stellar.expert/explorer/testnet/tx/6eb0bcd265e4e06d9bd033e995c4105f9a363cd0f5fa3607d90a04fa19c7a7b4) | [`c93abeff…`](https://stellar.expert/explorer/testnet/tx/c93abeff946b686755cbcb6cae1f1c869262687fdebe1ef9c50d9c496464f7b4): rejected | None: Exchange A won't pay |
+
+Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/7254043491532470357), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/10556607212625603661) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/776280466859458645).
 
 The run recomputes each committed hash from the record and its salt, and checks that the commit transaction, as stored on Stellar, holds none of the record's personal details or its amount.
 

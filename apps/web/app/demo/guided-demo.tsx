@@ -324,7 +324,7 @@ export function GuidedDemo({ config }: { config: ReadyConfig }) {
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">
             {STEPS.length} steps on Stellar testnet, {TRANSACTIONS} of them transactions. Each waits for its transaction
-            to land, so a run takes under a minute. Demo accounts sign, so you need no wallet, and every run makes new
+            to land, so a run takes 30 seconds to a minute. Demo accounts sign, so you need no wallet, and every run makes new
             transfers with fresh IDs.
           </p>
         </div>

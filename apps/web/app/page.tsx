@@ -30,7 +30,7 @@ export default function Home() {
             </Link>
           </div>
           <p className="text-sm text-pretty text-muted-foreground">
-            The guided demo runs both stories on Stellar testnet in under a minute, and needs no wallet. Demo money and
+            The guided demo runs both stories on Stellar testnet in about a minute, and needs no wallet. Demo money and
             made-up people only.
           </p>
         </div>
