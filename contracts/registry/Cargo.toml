@@ -15,3 +15,6 @@ soroban-sdk = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+# Signs authorization entries for the test smart account. The SDK's test
+# utilities already depend on it, so this adds nothing new to the build.
+ed25519-dalek = "2"

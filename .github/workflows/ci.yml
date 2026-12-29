@@ -23,12 +23,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install Stellar CLI
         uses: stellar/stellar-cli@v30.1.0
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
       - name: Build the contract
         run: stellar contract build
       - name: Print the wasm hash
         run: sha256sum target/wasm32v1-none/release/*.wasm
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check the TypeScript client matches the contract
+        run: |
+          npm run generate -w @manifest/sdk
+          git diff --exit-code -- packages/sdk/src/generated
 
   web:
     name: Library and web app (Node)
