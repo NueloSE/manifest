@@ -10,7 +10,7 @@ const client = new RegistryClient({
 });
 
 // The control_proved event from the first proof on the testnet registry
-// (transaction b0a75bc3…, ledger 6495720), exactly as RPC getEvents returned it.
+// (transaction 45703cc2…, ledger 6496174), exactly as RPC getEvents returned it.
 const provedOnTestnet = {
   topics: [
     "AAAADwAAAA5jb250cm9sX3Byb3ZlZAAA",

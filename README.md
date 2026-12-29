@@ -25,18 +25,20 @@ Anyone can read `admin`, `get_vasp`, `vasp_of`, `has_proof`, `get_transfer` and 
 
 | | |
 |---|---|
-| Contract | [`CBGXRTMIQ5VNKOIRQWEZYXBB5MKJOH74W4AMJZGPYL6MBRIHRF7WB2PS`](https://stellar.expert/explorer/testnet/contract/CBGXRTMIQ5VNKOIRQWEZYXBB5MKJOH74W4AMJZGPYL6MBRIHRF7WB2PS) |
-| Wasm hash | `3f4999cecf2d36a70f75e5651520666f8f1a00bff77f452fd3e0ef2379954eca` |
-| Upload and deploy | [upload](https://stellar.expert/explorer/testnet/tx/f15470678fecab303d3b129191f1609d2fc6ecd099d5650bbb603790437c7d86), [deploy](https://stellar.expert/explorer/testnet/tx/b349f56f5d2a98779813d9e7707af7b9c7517665212f6c4a142c417fe32bde41) |
-| First ownership proof | [transaction](https://stellar.expert/explorer/testnet/tx/b0a75bc3af8a8c69bf0cd41f624f68adb16a59dfc3a014b2ef2c148c11c6ef82): the wallet `GAZX7…D53L` signed only the authorization, and the exchange's account submitted it and paid the fee |
+| Contract | [`CBKNLG5FEABS5QEXY2Y3QTZFZSJ33CJQNHG2NM4Y6IALPONBZF4Z72SU`](https://stellar.expert/explorer/testnet/contract/CBKNLG5FEABS5QEXY2Y3QTZFZSJ33CJQNHG2NM4Y6IALPONBZF4Z72SU) |
+| Code | Wasm hash `37daa3a658c00cbd95dede80afd64ca0d980787563c9b4e990ced9fc6aba4a62`, built by CI from commit [`3e119d9`](https://github.com/NueloSE/manifest/commit/3e119d9329fad4debd5bb17f49ec4a887b72c877) ([run](https://github.com/NueloSE/manifest/actions/runs/52417519587)) |
+| Upload and deploy | [upload](https://stellar.expert/explorer/testnet/tx/d56699e61db33e2cd3aa40e0e66c4c59befd8e6f3618f9ac97cb7dea8ebfcc5e), [deploy](https://stellar.expert/explorer/testnet/tx/fcae83ec79900410efab8007c9cbf919ed4c71ae2435a88d38bd3ab0b90729f4) |
+| First ownership proof | [transaction](https://stellar.expert/explorer/testnet/tx/45703cc2a498cc571729098b0845c60afd4a45afef1857cd227f4c583db21046): the wallet `GAZX7…D53L` signed only the authorization, and the exchange's account submitted it and paid the fee |
 
-To check that the deployed code is this repo's code, compare the two hashes:
+Testnet runs the wasm that CI built, not a local build. To check that the deployed code is this repo's code:
 
 ```bash
-stellar contract fetch --id CBGXRTMIQ5VNKOIRQWEZYXBB5MKJOH74W4AMJZGPYL6MBRIHRF7WB2PS --network testnet --out-file deployed.wasm
-shasum -a 256 deployed.wasm
-stellar contract build && shasum -a 256 target/wasm32v1-none/release/manifest_registry.wasm
+stellar contract fetch --id CBKNLG5FEABS5QEXY2Y3QTZFZSJ33CJQNHG2NM4Y6IALPONBZF4Z72SU --network testnet --out-file deployed.wasm
+shasum -a 256 deployed.wasm                                   # 37daa3a6…, the hash above
+gh attestation verify deployed.wasm --repo NueloSE/manifest   # GitHub's signed record of the CI run that built it
 ```
+
+The last command uses the GitHub CLI; the same records are on the repo's [attestations page](https://github.com/NueloSE/manifest/attestations). Each push to `main` attests its own build, so later commits that leave the contract alone are listed too: they built the same bytes. Every CI run also prints its build's hash under "Print the wasm hash". A build on macOS comes out slightly different, so a local Mac build won't match.
 
 ## Repo layout
 
