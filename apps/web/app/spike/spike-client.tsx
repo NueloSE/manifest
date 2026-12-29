@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { errorText, loadKit } from "@/lib/wallet";
 
 type CheckId = "message" | "legacy" | "v2";
 type CheckState =
@@ -26,28 +27,6 @@ const CHECKS: { id: CheckId; title: string; description: string }[] = [
     description: "The same, in the newer CAP-71 format that binds your address into what you sign.",
   },
 ];
-
-type Kit = (typeof import("@creit.tech/stellar-wallets-kit"))["StellarWalletsKit"];
-let kitPromise: Promise<Kit> | null = null;
-
-// The kit touches `window`, so it loads in the browser only, on first use.
-function loadKit(networkPassphrase: string): Promise<Kit> {
-  kitPromise ??= Promise.all([
-    import("@creit.tech/stellar-wallets-kit"),
-    import("@creit.tech/stellar-wallets-kit/modules/utils"),
-  ]).then(([{ StellarWalletsKit, Networks }, { defaultModules }]) => {
-    const network = Object.values(Networks).find((n) => n === networkPassphrase) ?? Networks.TESTNET;
-    StellarWalletsKit.init({ modules: defaultModules(), network });
-    return StellarWalletsKit;
-  });
-  return kitPromise;
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) return String(error.message);
-  return String(error);
-}
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {

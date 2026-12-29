@@ -1,6 +1,10 @@
 export * from "./encoding.ts";
+export * from "./canonical.ts";
 export * from "./sep53.ts";
 export * from "./authEntry.ts";
+export * from "./challenge.ts";
+export * from "./proofs.ts";
+export * from "./registry.ts";
 export * from "./deployments.ts";
 
 // The registry contract's typed client, generated from its wasm.

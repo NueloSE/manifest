@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { StrKey } from "@stellar/stellar-sdk";
-import { bytesToHex, RegistryClient, RegistryErrors, testnet } from "../src/index.ts";
+import {
+  bytesToHex,
+  challengeNonce,
+  hasOnchainProof,
+  RegistryClient,
+  RegistryErrors,
+  testnet,
+  vaspOf,
+  type OwnershipChallenge,
+} from "../src/index.ts";
 
 // Building the client needs no network, and nothing here calls one.
 const client = new RegistryClient({
@@ -74,5 +83,44 @@ describe("testnet deployment", () => {
   it("records a contract ID and a wasm hash", () => {
     expect(StrKey.isValidContract(testnet.registry.contractId)).toBe(true);
     expect(testnet.registry.wasmHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("registry reads", () => {
+  // A stand-in client: these helpers only call two read methods.
+  function fakeRegistry(answers: { vaspOf?: string | null; hasProof?: boolean }) {
+    const calls: { method: string; args: Record<string, unknown> }[] = [];
+    const registry = {
+      vasp_of: async (args: Record<string, unknown>) => {
+        calls.push({ method: "vasp_of", args });
+        return { result: answers.vaspOf ?? undefined };
+      },
+      has_proof: async (args: Record<string, unknown>) => {
+        calls.push({ method: "has_proof", args });
+        return { result: answers.hasProof ?? false };
+      },
+    } as unknown as RegistryClient;
+    return { registry, calls };
+  }
+
+  it("treats an account no exchange has linked as self-hosted", async () => {
+    expect(await vaspOf(fakeRegistry({ vaspOf: "exchange_b" }).registry, provedOnTestnet.owner)).toBe("exchange_b");
+    expect(await vaspOf(fakeRegistry({}).registry, provedOnTestnet.owner)).toBeNull();
+  });
+
+  it("checks an on-chain proof from the challenge alone", async () => {
+    const challenge: OwnershipChallenge = {
+      exchange: "exchange_a",
+      transfer_id: "7",
+      owner: provedOnTestnet.owner,
+      amount: "1500.00",
+      asset: "EUR",
+      expires_at: 1_798_761_600,
+    };
+    const { registry, calls } = fakeRegistry({ hasProof: true });
+    expect(await hasOnchainProof(registry, challenge)).toBe(true);
+    expect(calls).toEqual([
+      { method: "has_proof", args: { owner: challenge.owner, nonce: challengeNonce(challenge) } },
+    ]);
   });
 });

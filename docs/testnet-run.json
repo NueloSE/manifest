@@ -1,0 +1,25 @@
+{
+  "ranAt": "2026-12-29T01:48:43.751Z",
+  "network": "testnet",
+  "registry": "CD5MZ7RVSRNNS5E7OZXWAHQ6KBSFWCJZMHVIP5VUA2K4KEEJZBOMKEAC",
+  "story1": {
+    "demoWallet": {
+      "transferId": "11555691617260222720",
+      "wallet": "GD5QKKVB2VV4Q2O5PBQK7XLLCBMRUJYGW7ZLXVOQEUJFSJF4Z2ESUWI2",
+      "method": "onchain",
+      "proofTx": "bb134b4f0be46ec7416d2efe0a80d313647f9c5b333ec5e119d6aff9717b0300",
+      "paymentTx": "cc0b3beca53635c3477bb4f05a768ad980553fbe040c5d4472a85833101d38de",
+      "payout": "1500.0000000 DEMOEUR",
+      "exchangeAccount": "GA2DIXR6U6CMADXW6GXO4ZPVQJURM3ZQJBSEMUVUTAQ6BGJTXW2FZME5"
+    },
+    "ownWallet": {
+      "transferId": "13333935432771117297",
+      "wallet": "GCTSNFYVQXM7FFINXCYH6V7LNNGFTE2WKP7GVXQJ57DM5PFUKTGEEMMG",
+      "method": "message",
+      "proofTx": null,
+      "paymentTx": "26f9907f702485c141be48d7ce63fce95eaab790cb9f5bff43f1fc096232bb25",
+      "payout": "15.0000000 XLM",
+      "exchangeAccount": "GA2DIXR6U6CMADXW6GXO4ZPVQJURM3ZQJBSEMUVUTAQ6BGJTXW2FZME5"
+    }
+  }
+}

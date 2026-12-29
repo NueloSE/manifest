@@ -58,6 +58,13 @@ import type {Result, AssembledTransaction, ClientOptions as ContractClientOption
       `import {Address, xdr} from '@stellar/stellar-sdk';`,
       `import type {Address, xdr} from '@stellar/stellar-sdk';`,
     ],
+    // A constructor parameter property is TypeScript-only syntax that Node
+    // can't strip, so scripts run with plain `node` couldn't import the
+    // client. The base Client already keeps `options` as a readonly field.
+    [
+      `constructor(public readonly options: ContractClientOptions) {`,
+      `constructor(options: ContractClientOptions) {`,
+    ],
   ],
 };
 
