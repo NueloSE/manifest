@@ -1170,6 +1170,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "manifest-demo-token"
+version = "0.1.0"
+dependencies = [
+ "manifest-registry",
+ "soroban-sdk",
+ "soroban-token-sdk",
+]
+
+[[package]]
 name = "manifest-passkey-wallet"
 version = "0.1.0"
 dependencies = [
@@ -1865,6 +1874,15 @@ dependencies = [
  "stellar-xdr",
  "syn 2.0.119",
  "thiserror",
+]
+
+[[package]]
+name = "soroban-token-sdk"
+version = "30.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c69e79bb296ce970a348afdec9384baae146406c67761f5cc59eb9f28ab4573c"
+dependencies = [
+ "soroban-sdk",
 ]
 
 [[package]]

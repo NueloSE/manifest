@@ -1,0 +1,21 @@
+[package]
+name = "manifest-demo-token"
+version = "0.1.0"
+description = "Manifest demo token: a SEP-41 token that pays from one exchange to another only for a transfer the registry shows as accepted"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+# The standard SEP-41 events and metadata, as Stellar Asset Contracts publish them.
+soroban-token-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+# The registry, so tests pay against real commits and decisions.
+manifest-registry = { path = "../registry" }

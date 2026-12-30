@@ -47,6 +47,12 @@ jobs:
           name: manifest-passkey-wallet-wasm
           path: target/wasm32v1-none/release/manifest_passkey_wallet.wasm
           if-no-files-found: error
+      - name: Keep the demo token wasm for deployment
+        uses: actions/upload-artifact@v7
+        with:
+          name: manifest-demo-token-wasm
+          path: target/wasm32v1-none/release/manifest_demo_token.wasm
+          if-no-files-found: error
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -77,6 +83,9 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: manifest-passkey-wallet-wasm
+      - uses: actions/download-artifact@v8
+        with:
+          name: manifest-demo-token-wasm
       - name: Attest the registry wasm's build provenance
         uses: actions/attest@v4
         with:
@@ -85,6 +94,10 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: manifest_passkey_wallet.wasm
+      - name: Attest the demo token wasm's build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: manifest_demo_token.wasm
 
   web:
     name: Library and web app (Node)
