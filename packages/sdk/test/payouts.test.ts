@@ -23,6 +23,7 @@ import {
   createPayoutRequest,
   decodePayoutRequest,
   encodePayoutRequest,
+  findEarlierPayouts,
   newPayoutId,
   parsePayoutRequest,
   payoutMemo,
@@ -203,6 +204,107 @@ describe("paying out", () => {
     const memo = payoutMemo(request);
     expect(memo.type).toBe("id");
     expect(memo.value).toBe(request.transfer_id);
+  });
+});
+
+describe("finding earlier payments of a payout", () => {
+  const HORIZON = "https://horizon.example/";
+  const payer = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(9)).publicKey();
+  const funder = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(5)).publicKey();
+  const listing = `https://horizon.example/accounts/${payee.publicKey()}/payments?order=desc&limit=200&join=transactions`;
+  let made = 0;
+
+  /** A record from Horizon's payments: by default, 100 XLM from the payer to the payee with the payout ID as memo ID. */
+  function record(fields: Record<string, unknown> = {}, memo: Record<string, unknown> = { memo_type: "id", memo: request.transfer_id }) {
+    made += 1;
+    return {
+      type: "payment",
+      from: payer,
+      to: payee.publicKey(),
+      asset_type: "native",
+      amount: "100.0000000",
+      transaction_successful: true,
+      transaction_hash: made.toString(16).padStart(64, "0"),
+      created_at: "2026-12-30T16:29:32Z",
+      paging_token: `token-${made}`,
+      transaction: memo,
+      ...fields,
+    };
+  }
+
+  /**
+   * A Horizon that answers each request with the next of `pages`: a list of
+   * records, a status code, or any other body. It keeps the URLs it was asked.
+   */
+  function horizon(...pages: unknown[]) {
+    const urls: string[] = [];
+    const fetcher = (async (url: string | URL | Request) => {
+      urls.push(String(url));
+      if (pages.length === 0) throw new Error("asked for more pages than the test has");
+      const page = pages.shift();
+      if (typeof page === "number") return Response.json({ status: page }, { status: page });
+      return Response.json(Array.isArray(page) ? { _embedded: { records: page } } : page);
+    }) as typeof fetch;
+    return { fetch: fetcher, urls };
+  }
+
+  it("finds the payout's payments to the payee, from any wallet, and nothing else", async () => {
+    const paid = record();
+    const opened = record({ type: "create_account", funder, account: payee.publicKey(), starting_balance: "5.0000000" });
+    for (const key of ["from", "to", "asset_type", "amount"]) delete (opened as Record<string, unknown>)[key];
+    const { fetch, urls } = horizon([
+      paid,
+      record({}, { memo_type: "id", memo: "9007199254740994" }), // another payout
+      record({}, { memo_type: "text", memo: request.transfer_id }), // the same digits, as text
+      record({}, { memo_type: "none" }),
+      record({ asset_type: "credit_alphanum4", asset_code: "USDC" }), // not XLM
+      record({ from: payee.publicKey(), to: payer }), // the payee paying someone else
+      record({ transaction_successful: false }),
+      opened,
+    ]);
+
+    await expect(findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, fetch })).resolves.toEqual({
+      payouts: [
+        { hash: paid.transaction_hash, from: payer, amount: "100.0000000", at: paid.created_at, opensAccount: false },
+        { hash: opened.transaction_hash, from: funder, amount: "5.0000000", at: opened.created_at, opensAccount: true },
+      ],
+      complete: true,
+    });
+    expect(urls).toEqual([listing]);
+  });
+
+  it("reads on through full pages, and says when it stopped before the end", async () => {
+    const full = () => Array.from({ length: 200 }, () => record({}, { memo_type: "none" }));
+    const first = full();
+    const paid = record();
+    const twoPages = horizon(first, [paid]);
+    await expect(findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, fetch: twoPages.fetch })).resolves.toEqual({
+      payouts: [expect.objectContaining({ hash: paid.transaction_hash })],
+      complete: true,
+    });
+    expect(twoPages.urls).toEqual([listing, `${listing}&cursor=${first[199]!.paging_token}`]);
+
+    const onePage = horizon(full());
+    await expect(
+      findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, maxPages: 1, fetch: onePage.fetch }),
+    ).resolves.toEqual({ payouts: [], complete: false });
+  });
+
+  it("finds none for a wallet that isn't on the network yet", async () => {
+    const { fetch } = horizon(404);
+    await expect(findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, fetch })).resolves.toEqual({
+      payouts: [],
+      complete: true,
+    });
+  });
+
+  it("says so when Horizon fails or answers something else", async () => {
+    await expect(findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, fetch: horizon(503).fetch })).rejects.toThrow(
+      "Horizon answered 503.",
+    );
+    await expect(
+      findEarlierPayouts({ horizonUrl: HORIZON, challenge: request, fetch: horizon({ title: "Not payments" }).fetch }),
+    ).rejects.toThrow(/no list of payments/);
   });
 });
 

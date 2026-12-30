@@ -2,6 +2,8 @@
 export const testnet = {
   networkPassphrase: "Test SDF Network ; September 2015",
   rpcUrl: "https://soroban-testnet.stellar.org",
+  /** Horizon, which keeps every transaction since the last testnet reset; RPC keeps about a week. */
+  horizonUrl: "https://horizon-testnet.stellar.org",
   /**
    * The Manifest registry contract. Testnet runs the wasm that CI built from
    * commit 3e119d9 (run 52417519587), and GitHub attested that build; "On

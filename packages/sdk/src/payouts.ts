@@ -12,7 +12,9 @@
 //   - the payer checks from the challenge alone: the registry holds a proof
 //     for its nonce, made before the challenge expired, or the signature is
 //     the owner's;
-//   - then the payer pays, with the payout ID as the memo ID.
+//   - then the payer pays, with the payout ID as the memo ID, after looking
+//     on Horizon for an earlier payment that carries it, so as not to pay
+//     twice.
 //
 // Payouts here are in XLM, to normal (G) accounts: a contract account can't
 // send a transaction or sign a message itself.
@@ -255,6 +257,110 @@ export async function payoutOperation(
 /** The payout's memo: its ID as a memo ID, as a withdrawal's payment carries its transfer ID. */
 export function payoutMemo(challenge: OwnershipChallenge): Memo {
   return Memo.id(challenge.transfer_id);
+}
+
+/** A payment already made for a payout: XLM to the payee's wallet, with the payout ID as its memo ID. */
+export interface EarlierPayout {
+  /** The payment's transaction. */
+  hash: string;
+  /** The wallet that paid (G...). */
+  from: string;
+  /** The amount in XLM, as Horizon gives it, such as "25.0000000". */
+  amount: string;
+  /** When it landed, as Horizon gives it, such as "2026-12-30T16:29:32Z". */
+  at: string;
+  /** Whether this payment opened the payee's account. */
+  opensAccount: boolean;
+}
+
+export interface EarlierPayouts {
+  /** The payments found, newest first. */
+  payouts: EarlierPayout[];
+  /** False when the payee's wallet has more payments than the search read. */
+  complete: boolean;
+}
+
+export interface FindEarlierPayoutsParams {
+  /** A Horizon server. Horizon keeps every transaction; RPC keeps only about a week. */
+  horizonUrl: string;
+  challenge: OwnershipChallenge;
+  /** How many pages of 200 payments to read at most; 5 by default. */
+  maxPages?: number;
+  /** The fetch to use; the global one by default. */
+  fetch?: typeof fetch;
+}
+
+/** Horizon's largest page. */
+const HORIZON_PAGE = 200;
+
+/**
+ * Looks on Stellar for payments already made for a payout, so a payer
+ * doesn't pay it twice: successful payments in XLM to the payee's wallet,
+ * and the payment that opened it, whose memo ID is the payout ID. It reads
+ * the payee's payments on Horizon, newest first, so it finds a payment from
+ * any wallet. Horizon lists a payment a few seconds after it lands.
+ */
+export async function findEarlierPayouts({
+  horizonUrl,
+  challenge,
+  maxPages = 5,
+  fetch: fetcher = globalThis.fetch,
+}: FindEarlierPayoutsParams): Promise<EarlierPayouts> {
+  const request = parsePayoutRequest(challenge);
+  const listing = `${horizonUrl.replace(/\/+$/, "")}/accounts/${request.owner}/payments?order=desc&limit=${HORIZON_PAGE}&join=transactions`;
+  const payouts: EarlierPayout[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const url = cursor === null ? listing : `${listing}&cursor=${encodeURIComponent(cursor)}`;
+    const response = await fetcher(url, { headers: { accept: "application/json" } });
+    // Horizon doesn't know the account: nothing has paid it yet.
+    if (response.status === 404) return { payouts, complete: true };
+    if (!response.ok) throw new Error(`Horizon answered ${response.status}.`);
+    const records = paymentRecords(await response.json());
+    for (const record of records) {
+      const payout = earlierPayout(record, request);
+      if (payout) payouts.push(payout);
+    }
+    if (records.length < HORIZON_PAGE) return { payouts, complete: true };
+    const last = records[records.length - 1]?.paging_token;
+    if (typeof last !== "string") throw new Error("Horizon's answer has a payment with no paging token.");
+    cursor = last;
+  }
+  return { payouts, complete: false };
+}
+
+type HorizonRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is HorizonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The payments in one page of Horizon's answer. */
+function paymentRecords(body: unknown): HorizonRecord[] {
+  const embedded = isRecord(body) ? body._embedded : undefined;
+  const records = isRecord(embedded) ? embedded.records : undefined;
+  if (!Array.isArray(records) || !records.every(isRecord)) throw new Error("Horizon's answer has no list of payments.");
+  return records;
+}
+
+/** The record as a payment of this payout, or null when it's something else. */
+function earlierPayout(record: HorizonRecord, request: OwnershipChallenge): EarlierPayout | null {
+  const transaction = record.transaction;
+  if (record.transaction_successful === false || !isRecord(transaction)) return null;
+  if (transaction.memo_type !== "id" || transaction.memo !== request.transfer_id) return null;
+  const { transaction_hash: hash, created_at: at } = record;
+  if (typeof hash !== "string" || typeof at !== "string") return null;
+  if (record.type === "payment" && record.to === request.owner && record.asset_type === "native") {
+    const { from, amount } = record;
+    if (typeof from !== "string" || typeof amount !== "string") return null;
+    return { hash, from, amount, at, opensAccount: false };
+  }
+  if (record.type === "create_account" && record.account === request.owner) {
+    const { funder, starting_balance: amount } = record;
+    if (typeof funder !== "string" || typeof amount !== "string") return null;
+    return { hash, from: funder, amount, at, opensAccount: true };
+  }
+  return null;
 }
 
 /** Signs a transaction's XDR and returns the signed XDR, as a wallet does. */
