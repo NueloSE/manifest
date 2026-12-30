@@ -1,0 +1,15 @@
+# gitleaks settings for this repository: every default rule, plus two values
+# the generic-api-key rule mistakes for secrets. Both are X25519 public keys,
+# which docs/sep_travelrule.md prints on purpose: Exchange B's encryption key,
+# as its live stellar.toml publishes it, and a test vector's sender key.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public X25519 keys in the draft SEP"
+regexTarget = "match"
+regexes = [
+  '''Syx5CaIo2N02BwLP6WhjilrF5RPMedxJHzAYsuYSRU4=''',
+  '''pOCSkrZRwni5dyxWn1\+puxPZBrRqtoyd\+dwrRAn4ogk=''',
+]

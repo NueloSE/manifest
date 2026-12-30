@@ -17,7 +17,7 @@ Built for Stellar Hacks: Full Orbit. Everything runs on Stellar testnet, with de
 
 - **Even this hackathon checks by hand.** Its rules pay prizes "only to a Stellar account the verified payee controls", and the organizer may "send a small test payment first". That's an ownership check, done by hand.
 - **The law asks exchanges to check.** Under the EU's Transfer of Funds Regulation, a transfer above €1,000 to a self-hosted wallet needs proof that the customer owns or controls it, and signing a message with the wallet is one accepted method ([Notabene on the EU rules](https://notabene.id/post/a-deep-dive-into-self-hosted-wallet-transaction-requirements-under-the-eu-tfr)). In Brazil, central bank Resolution 520 took effect on 2 February 2026 and phases in the Travel Rule, cross-border from 2 February 2027; Resolution 521 requires providers to identify who owns a self-hosted wallet ([Notabene on Brazil](https://notabene.id/post/brazils-central-bank-regulates-virtual-asset-service-providers-what-bcb-resolutions-mean-for-crypto-compliance)).
-- **Stellar has no standard for it.** No SEP covers the Travel Rule ([SEP index](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/README.md)). Circle's Travel Rule API lists Stellar, but for its EU and Singapore entities "the risk layer denies these recipients today" when the wallet is self-hosted ([Circle's docs](https://developers.circle.com/circle-mint/references/travel-rule-compliance)).
+- **Stellar has no standard for it.** No SEP covers the Travel Rule ([SEP index](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/README.md)); this repo includes a [draft](docs/sep_travelrule.md). Circle's Travel Rule API lists Stellar, but for its EU and Singapore entities "the risk layer denies these recipients today" when the wallet is self-hosted ([Circle's docs](https://developers.circle.com/circle-mint/references/travel-rule-compliance)).
 
 ## How it works
 
@@ -284,7 +284,7 @@ contracts/demo-token/      SEP-41 token that pays between exchanges only for acc
 packages/sdk/              TypeScript library: challenges, ownership proofs, passkeys, the registry's typed client, Travel Rule records, sealing and discovery
 apps/web/                  Next.js site and API routes: the guided demo, Ana's page, both exchange consoles, timelines and the registry page
 scripts/                   npm run setup (testnet accounts, registry, DEMOEUR, the demo token) and npm run e2e (both stories over HTTP)
-docs/                      The last end-to-end run's transaction hashes
+docs/                      The draft SEP, and the last end-to-end run's transaction hashes
 .github/workflows/         CI: contract checks and builds, library and app checks, secret scan
 ```
 
@@ -302,7 +302,7 @@ docs/                      The last end-to-end run's transaction hashes
 
 ## Roadmap
 
-- A draft SEP for the `stellar.toml` fields (the Travel Rule endpoint and encryption key) and the ownership-proof format.
+- Discuss the [draft SEP](docs/sep_travelrule.md) with the Stellar community, then propose it to stellar-protocol. It specifies the registry's interface, the two `stellar.toml` fields (the Travel Rule endpoint and encryption key), both ownership-proof methods and the record exchange, with test vectors.
 - More country profiles than the EU's and Brazil's.
 - Production key management, one deployment per exchange, and mainnet.
 
