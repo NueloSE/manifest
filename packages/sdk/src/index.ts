@@ -13,6 +13,7 @@ export * from "./passkey.ts";
 export * from "./contract-address.ts";
 export * from "./demo-token.ts";
 export * from "./deployments.ts";
+export * from "./payouts.ts";
 
 // The registry contract's typed client, generated from its wasm.
 export {
