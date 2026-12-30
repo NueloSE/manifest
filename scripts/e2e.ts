@@ -1,4 +1,4 @@
-// npm run e2e: runs both stories against the app (npm run dev) on Stellar
+// npm run e2e: runs the three stories against the app (npm run dev) on Stellar
 // testnet, checks each result on-chain, and saves the transaction hashes to
 // docs/testnet-run.json.
 //
@@ -25,6 +25,16 @@
 //   Rejected:    Javier sends €750 to Mariana; Exchange B rejects it, and
 //                neither Exchange A nor the token will pay.
 //
+// Story 3, a payout proof, with no exchange and no app server:
+//   On Stellar:  a payer asks a new payee wallet to prove control before it
+//                pays 25 XLM. The payee sends prove_control from its own
+//                account; the payer finds the proof from the request alone,
+//                then pays with the payout ID as the memo ID. The proof
+//                doesn't count for another request.
+//   Message:     a wallet not on testnet yet proves with a signed message, a
+//                stranger's signature doesn't count, and the payment opens
+//                the wallet's account.
+//
 // Usage: npm run e2e [-- http://localhost:3000]
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -43,8 +53,19 @@ import {
 import {
   DEMO_TOKEN_ERRORS,
   RegistryClient,
+  accountExists,
   bytesToBase64,
   bytesToHex,
+  challengeMessage,
+  challengeNonce,
+  checkPayoutProof,
+  createPayoutRequest,
+  decodePayoutRequest,
+  encodePayoutRequest,
+  payoutMemo,
+  payoutOperation,
+  proveControlOperation,
+  sendSigned,
   createSoftwarePasskey,
   demoTokenPaid,
   demoTokenTransfer,
@@ -441,6 +462,103 @@ async function story2(
   return { ...result, paymentTx: paid.payment!.txHash, payout: `${paid.payout.amount} ${paid.payout.asset}` };
 }
 
+/** Signs a transaction's XDR with a key, as a wallet app would. */
+function keySigner(keypair: Keypair, networkPassphrase: string) {
+  return async (transactionXdr: string) => {
+    const transaction = TransactionBuilder.fromXDR(transactionXdr, networkPassphrase);
+    transaction.sign(keypair);
+    return transaction.toXDR();
+  };
+}
+
+async function story3(config: Config, registry: RegistryClient) {
+  const { registryId, networkPassphrase } = config;
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+
+  console.log("\nStory 3, on Stellar: a payer asks a new wallet to prove control before it pays 25 XLM");
+  const payer = Keypair.random();
+  const payee = Keypair.random();
+  await Promise.all([payer, payee].map((key) => whileBusy(() => server.fundAddress(key.publicKey()))));
+  const request = createPayoutRequest({ payer: "demo_prize_fund", owner: payee.publicKey(), amount: "25", expiresAt });
+  check(
+    JSON.stringify(decodePayoutRequest(encodePayoutRequest(request))) === JSON.stringify(request),
+    "the request survives its link",
+  );
+  const before = await checkPayoutProof({ server, registryId, challenge: request });
+  check(!before.ok && before.reason === "no_proof", "before the proof, the payer's check finds none");
+
+  const proof = await sendSigned({
+    server,
+    source: payee.publicKey(),
+    networkPassphrase,
+    operations: [proveControlOperation(registryId, payee.publicKey(), challengeNonce(request))],
+    sign: keySigner(payee, networkPassphrase),
+  });
+  const proofOnChain = await paymentOnChain(proof.hash, networkPassphrase);
+  check(
+    proofOnChain.source === payee.publicKey() && proofOnChain.call?.fn === "prove_control" && proofOnChain.call.contract === registryId,
+    "the payee sent prove_control to the registry from its own account, and paid the fee",
+  );
+  const found = await checkPayoutProof({ server, registryId, challenge: request });
+  check(
+    found.ok && found.method === "onchain" && found.provedAt < request.expires_at,
+    "the payer found the proof from the request alone, made before it expired",
+  );
+  check(await hasOnchainProof(registry, request), "has_proof(owner, nonce) is true on-chain");
+  const other = await checkPayoutProof({ server, registryId, challenge: { ...request, amount: "26" } });
+  check(!other.ok && other.reason === "no_proof", "the proof doesn't count for another request");
+
+  const { operation, opensAccount } = await payoutOperation(server, request);
+  check(!opensAccount, "the payee's account is on testnet, so the payout is a plain payment");
+  const paid = await sendSigned({
+    server,
+    source: payer.publicKey(),
+    networkPassphrase,
+    operations: [operation],
+    memo: payoutMemo(request),
+    sign: keySigner(payer, networkPassphrase),
+  });
+  const paidOnChain = await paymentOnChain(paid.hash, networkPassphrase);
+  check(
+    paidOnChain.source === payer.publicKey() &&
+      paidOnChain.payment?.to === payee.publicKey() &&
+      paidOnChain.payment.asset === "XLM" &&
+      stroops(paidOnChain.payment.amount) === stroops("25"),
+    "the payer paid 25 XLM to the payee",
+  );
+  check(paidOnChain.memoId === request.transfer_id, "the payment's memo ID is the payout ID");
+
+  console.log("\nStory 3, signed message: a wallet not on testnet yet proves control for 5 XLM");
+  const newcomer = Keypair.random();
+  const offChain = createPayoutRequest({ payer: "demo_prize_fund", owner: newcomer.publicKey(), amount: "5", expiresAt });
+  const signature = signSep53Message(newcomer, challengeMessage(offChain));
+  const signed = await checkPayoutProof({ server, registryId, challenge: offChain, signature });
+  check(signed.ok && signed.method === "message", "the payee's signed message checks out, with no transaction");
+  const forged = await checkPayoutProof({
+    server,
+    registryId,
+    challenge: offChain,
+    signature: signSep53Message(Keypair.random(), challengeMessage(offChain)),
+  });
+  check(!forged.ok && forged.reason === "bad_signature", "a stranger's signature doesn't");
+  const opening = await payoutOperation(server, offChain);
+  check(opening.opensAccount, "the payee's account isn't on testnet yet, so the payout opens it");
+  const opened = await sendSigned({
+    server,
+    source: payer.publicKey(),
+    networkPassphrase,
+    operations: [opening.operation],
+    memo: payoutMemo(offChain),
+    sign: keySigner(payer, networkPassphrase),
+  });
+  check(await accountExists(server, newcomer.publicKey()), "the payment opened the payee's account with 5 XLM");
+
+  return {
+    onchain: { payer: payer.publicKey(), payee: payee.publicKey(), payoutId: request.transfer_id, proofTx: proof.hash, paymentTx: paid.hash },
+    message: { payee: newcomer.publicKey(), payoutId: offChain.transfer_id, paymentTx: opened.hash },
+  };
+}
+
 async function main() {
   const config = await api<Config>("/api/config").catch((error: unknown) => {
     throw new Error(`Couldn't reach the app at ${base}. Start it with \`npm run dev\` first. (${String(error)})`);
@@ -515,12 +633,15 @@ async function main() {
     accept: false,
   });
 
+  const payouts = await story3(config, registry);
+
   const run = {
     ranAt: new Date().toISOString(),
     network: "testnet",
     registry: config.registryId,
     story1: { demoWallet: demo, ownWallet, passkeyWallet: { ...passkeyWallet, walletTx: made.txHash } },
     story2: { accepted, rejected },
+    story3: payouts,
   };
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, JSON.stringify(run, null, 2) + "\n");

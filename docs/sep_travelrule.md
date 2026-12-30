@@ -7,7 +7,7 @@ Author: NueloSE <@NueloSE>
 Status: Draft
 Created: 2026-12-30
 Updated: 2026-12-30
-Version: 0.0.1
+Version: 0.0.2
 Discussion: Not opened yet
 ```
 
@@ -430,6 +430,32 @@ code it knows to be a wallet, by its wasm hash (see
   payment to it can't name the transfer ID; the VASP's own records link the two
   (see [Open Questions](#open-questions)).
 
+#### Proofs for other payers
+
+Nothing in a challenge or in `prove_control` needs the one who asks to be a
+VASP. Anyone who pays out, such as a prize fund, a payroll or a grant program,
+MAY ask a payee for a proof the same way:
+
+- `exchange` names whoever asks, in the format of a registry ID, though the
+  asker needs no entry in the registry; `transfer_id` names the payout.
+- The challenge holds no secret, so it can travel to the payee as it is, for
+  example as base64url of its canonical JSON in a link.
+- With method 2, the owner MAY submit `prove_control(owner, nonce)` itself, as
+  a transaction from its own account: the source account's signature
+  authorizes the call, and the owner pays the fee. The account must exist on
+  the ledger.
+- The payer checks the proof from the challenge alone. It recomputes the nonce,
+  then checks that a proof exists and that it landed before `expires_at`:
+  `has_proof` answers only the first, so the payer finds the `control_proved`
+  event, or reads the registry's storage. In the reference registry, the
+  persistent entry `Proof(owner, nonce)` holds the proof's ledger time.
+- With method 1, the payee returns the signature, and the payer verifies it as
+  above, before `expires_at`.
+- The payment SHOULD carry the payout ID as its `MEMO_ID`.
+
+The reference implementation does this for `G...` accounts and payouts in XLM,
+in its payouts page and in the third story of its end-to-end run.
+
 ### Records between VASPs
 
 When `vasp_of(destination)` names another active VASP, the originating VASP
@@ -822,7 +848,11 @@ payment.
 10. **Changing a VASP's admin or home domain.** The reference registry has no
     function for either.
 11. **One SEP or two.** Ownership proofs don't need records between VASPs, and
-    could stand alone.
+    could stand alone: proofs for other payers use no record at all.
+12. **When a proof was made.** `has_proof` returns only a bool, so a checker
+    reads an event or the registry's storage to learn whether the proof came
+    before the challenge expired. A getter that returns the proof's ledger time
+    would make that one call.
 
 ## Reference Implementation
 
@@ -834,9 +864,10 @@ payment.
 - `contracts/passkey-wallet`: a contract account that one passkey controls,
   which proves control through its `__check_auth`, with 13 tests.
 - `packages/sdk`: a TypeScript library for challenges, both proof methods,
-  records, sealing and discovery, with 170 tests.
+  proofs for other payers, records, sealing and discovery, with 187 tests.
 - `apps/web`: two demo VASPs, Exchange A in Spain and Exchange B in Brazil,
-  each with its endpoint and `stellar.toml`, with 143 tests, and a guided demo.
+  each with its endpoint and `stellar.toml`, with 143 tests, a guided demo, and
+  a payouts page where anyone asks a payee for a proof.
 
 On Stellar testnet, the registry
 `CBKNLG5FEABS5QEXY2Y3QTZFZSJ33CJQNHG2NM4Y6IALPONBZF4Z72SU` runs code that CI
@@ -1122,4 +1153,5 @@ back the record and salt, and so the payload hash of vector 3.
 
 ## Changelog
 
+- `v0.0.2`: Proofs for other payers, such as payouts; open question 12.
 - `v0.0.1`: Initial draft.

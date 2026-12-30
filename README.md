@@ -1,6 +1,6 @@
 # Manifest
 
-An open Travel Rule kit for Stellar. Manifest lets an exchange check, with one signature, that a customer controls a self-hosted wallet. It also lets two exchanges pass the sender's and receiver's details to each other while only a salted hash goes on-chain.
+An open Travel Rule kit for Stellar. Manifest lets an exchange check, with one signature, that a customer controls a self-hosted wallet. It also lets two exchanges pass the sender's and receiver's details to each other while only a salted hash goes on-chain. And anyone who pays out, such as a prize fund, can check a payee's wallet the same way before paying it.
 
 **Live site:** https://manifest-seven-zeta.vercel.app
 
@@ -12,10 +12,11 @@ Built for Stellar Hacks: Full Orbit. Everything runs on Stellar testnet, with de
 2. At the end, open either timeline and press **Re-check against Stellar**. Your browser asks Stellar's public RPC and Horizon directly, not this app, and checks each step: the proof, the record's hash, the decision, and the payment: the transfer ID it carries, its amount and its order.
 3. Open the [registry page](https://manifest-seven-zeta.vercel.app/registry). It reads the contract live: both exchanges, their accounts, and whether the code the contract runs is the build CI attested. Paste any address to see which exchange holds it.
 4. To prove a wallet of your own, open [Ana's page](https://manifest-seven-zeta.vercel.app/ana) and choose your wallet (Freighter, xBull, Albedo or another that Stellar Wallets Kit supports, on testnet). Or choose **A passkey wallet**: your device makes a passkey with Touch ID, Face ID, Windows Hello or your phone, and that passkey alone controls a new smart wallet on testnet.
+5. To check a wallet before a payout, as a prize fund would, open the [payouts page](https://manifest-seven-zeta.vercel.app/payouts). Make throwaway testnet wallets for both sides, or use your own wallet: the payee proves on Stellar or with a signed message, and the payer checks the proof from the request link alone, then pays.
 
 ## The problem
 
-- **Even this hackathon checks by hand.** Its rules pay prizes "only to a Stellar account the verified payee controls", and the organizer may "send a small test payment first". That's an ownership check, done by hand.
+- **Even this hackathon checks by hand.** Its rules pay prizes "only to a Stellar account the verified payee controls", and the organizer may "send a small test payment first". That's an ownership check, done by hand. Manifest's [payout proofs](#story-3-a-payout-proof) do it with one signature.
 - **The law asks exchanges to check.** Under the EU's Transfer of Funds Regulation, a transfer above €1,000 to a self-hosted wallet needs proof that the customer owns or controls it, and signing a message with the wallet is one accepted method ([Notabene on the EU rules](https://notabene.id/post/a-deep-dive-into-self-hosted-wallet-transaction-requirements-under-the-eu-tfr)). In Brazil, central bank Resolution 520 took effect on 2 February 2026 and phases in the Travel Rule, cross-border from 2 February 2027; Resolution 521 requires providers to identify who owns a self-hosted wallet ([Notabene on Brazil](https://notabene.id/post/brazils-central-bank-regulates-virtual-asset-service-providers-what-bcb-resolutions-mean-for-crypto-compliance)).
 - **Stellar has no standard for it.** No SEP covers the Travel Rule ([SEP index](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/README.md)); this repo includes a [draft](docs/sep_travelrule.md). Circle's Travel Rule API lists Stellar, but for its EU and Singapore entities "the risk layer denies these recipients today" when the wallet is self-hosted ([Circle's docs](https://developers.circle.com/circle-mint/references/travel-rule-compliance)).
 
@@ -85,6 +86,19 @@ Ana sends €2,000 to her brother Lucas, a customer of Exchange B in Brazil. Bef
 
 The people are made up and their ID numbers start with TEST; Exchange B refuses a record with any other ID. Both exchanges run in this one app, each with its own keys and its own `stellar.toml` under its path, such as `/exchange-b/.well-known/stellar.toml`. Their home domains in the registry are those paths, a demo shortcut: a real exchange publishes `stellar.toml` at the root of its own domain.
 
+### Story 3: a payout proof
+
+The same proof works for anyone who pays out, with no exchange and no registration. A prize fund, say, must pay 100 XLM to the wallet a winner gave it. The page at `/payouts` runs it in the browser, which talks to Stellar directly:
+
+1. **The request.** The payer makes an ordinary challenge: its own ID where an exchange's would be, a random payout ID as the transfer ID, the payee's wallet, the amount in XLM and an expiry from an hour to seven days away. It holds no secret, so it travels as a link: base64url of its canonical JSON.
+2. **The proof.** The payee opens the link and proves control with the wallet it names:
+   - **On Stellar**, the default: the payee's account sends `prove_control(wallet, nonce)` itself and pays the fee, about 0.1 test XLM. The account's own signature on the transaction authorizes the call.
+   - **Signed message:** the wallet signs the challenge as SEP-53 text, for free, and the payee sends the payer the link back with the signature in it.
+3. **The check.** The payer recomputes the nonce from the link. For a proof on Stellar, it reads the registry's entry for that wallet and nonce, which holds the proof's ledger time, and checks that the proof landed before the request expired. For a signed message, it checks the signature against the wallet's public key.
+4. **The payment.** The payer pays in XLM, with the payout ID as memo ID. A wallet that isn't on testnet yet gets an account-opening payment of at least 1 XLM.
+
+The library's `createPayoutRequest`, `checkPayoutProof` and `payoutOperation` ([`packages/sdk/src/payouts.ts`](packages/sdk/src/payouts.ts)) are all a payer needs. On the page, a **throwaway testnet wallet** lets one person play both sides: the browser makes the key, Friendbot funds it, and the key stays in that tab.
+
 ### Every transfer has a timeline
 
 `/transfers/<id>` shows each step of a transfer: who took it, when, and its transaction. **Re-check against Stellar** then runs in the browser, against public RPC and Horizon. It reads each transaction itself, checks that it succeeded and that its hash matches, and decodes what it did:
@@ -105,6 +119,7 @@ Each claim, and how to check it without trusting this site or this README:
 | Only the receiving exchange can accept, and only once | Contract tests `decide_needs_the_receiving_exchange` and `decide_happens_once` in [`contracts/registry/src/test/transfers.rs`](contracts/registry/src/test/transfers.rs). The re-check checks that the decision's source account is linked to the receiving exchange. |
 | Exchange A pays only after Exchange B accepts | The demo token enforces it on-chain: it won't pay one exchange from another for a transfer the registry doesn't show as accepted. `npm run e2e` simulates that payment before the decision and after a rejection, and the token refuses both (`NotCleared`). The re-check compares ledgers: the payment landed after the decision. Contract tests `refuses_a_transfer_the_registry_doesnt_show_as_accepted` and `refuses_a_transfer_between_other_exchanges` in [`contracts/demo-token/src/test.rs`](contracts/demo-token/src/test.rs). |
 | Each payment is tied to its record | A payment between exchanges names the transfer ID as the muxed ID of its destination, and the token pays each transfer ID once: `npm run e2e` tries a second payment (`AlreadyPaid`) and one that names no transfer (`NoTransferId`), and the token refuses both. A withdrawal's payment carries the transfer ID as memo ID; one to a passkey wallet is a token contract call, which can't carry a memo, so the re-check matches its recipient, amount and sender instead. Contract test: `pays_an_accepted_transfer_once`. |
+| Anyone can check a payout proof from the request alone | On the [payouts page](https://manifest-seven-zeta.vercel.app/payouts), make a request, prove it on Stellar, then open the request link in a private window and press **Check the proof**: the browser finds the proof in the registry, with no key and no session. `npm run e2e` (story 3) checks the same on testnet: no proof before, a proof sent from the payee's own account, the proof not counting for another request, a stranger's signed message refused, and the payout's memo ID. Library tests: [`packages/sdk/test/payouts.test.ts`](packages/sdk/test/payouts.test.ts). |
 | The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build. The re-check does the same for a passkey wallet, and for the demo token that paid a transfer. To check it yourself, see [On testnet](#on-testnet), [the passkey wallet's code](#the-passkey-wallet-on-testnet) and [the demo token's](#the-demo-token-on-testnet). |
 
 ## Run it locally
@@ -115,7 +130,7 @@ You need Node 22.18 or later (see `.nvmrc`). The contract also needs Rust throug
 npm install
 npm run setup            # about 30 s on testnet; writes apps/web/.env.local
 npm run dev              # http://localhost:3000; the guided demo is at /demo
-npm run e2e              # while the dev server runs: both stories over HTTP, on testnet (about 1 minute)
+npm run e2e              # while the dev server runs: the three stories, on testnet (about 1 minute)
 npm test                 # library and app tests
 cargo test               # contract tests
 stellar contract build   # builds both contracts' wasm into target/wasm32v1-none/release/
@@ -269,9 +284,9 @@ The run recomputes each committed hash from the record and its salt, and checks 
 | Part | Tests | What they cover |
 |---|---|---|
 | Contracts | 59, `cargo test` | Registry (30): who may call what, state changes, events, TTLs, and a smart account proving control through its own `__check_auth`. Passkey wallet (13): WebAuthn signatures, other passkeys and payloads, missing user presence, high-S signatures, and proofs in the registry. Demo token (16), against a real registry: payments between exchanges refused without a transfer ID, before acceptance, after a rejection, between other exchanges and a second time; customers and an exchange's own accounts paid as usual; allowances, burns and overdrafts |
-| Library | 170, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, passkey keys and signatures, the demo token's address, muxed destinations and reads, retrying sends after sequence clashes, asking a busy RPC again without ever sending twice, records and their EU and Brazil rules, sealing, discovery |
+| Library | 187, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, payout requests and their links, payout-proof checks and payments that open an account, passkey keys and signatures, the demo token's address, muxed destinations and reads, retrying sends after sequence clashes, asking a busy RPC again without ever sending twice, records and their EU and Brazil rules, sealing, discovery |
 | App | 143, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, the token's refusals and a payment whose answer was lost, passkey wallets, one send at a time per account, a plain 503 while testnet's RPC is busy, Exchange B's inbox refusing bad envelopes and payments, timelines and the re-check's verdicts, the registry page's reads |
-| End to end | `npm run e2e` | Both stories on testnet, with three kinds of wallet in story 1 and the token's refusals in story 2, each step checked on Stellar |
+| End to end | `npm run e2e` | The three stories on testnet, with three kinds of wallet in story 1, the token's refusals in story 2 and both proof methods in story 3, each step checked on Stellar |
 
 CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds the three contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
 
@@ -281,9 +296,9 @@ CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds
 contracts/registry/        Soroban registry contract (Rust) and its tests
 contracts/passkey-wallet/  Soroban smart account that one passkey controls, and its tests
 contracts/demo-token/      SEP-41 token that pays between exchanges only for accepted transfers, and its tests
-packages/sdk/              TypeScript library: challenges, ownership proofs, passkeys, the registry's typed client, Travel Rule records, sealing and discovery
-apps/web/                  Next.js site and API routes: the guided demo, Ana's page, both exchange consoles, timelines and the registry page
-scripts/                   npm run setup (testnet accounts, registry, DEMOEUR, the demo token) and npm run e2e (both stories over HTTP)
+packages/sdk/              TypeScript library: challenges, ownership proofs, payout proofs, passkeys, the registry's typed client, Travel Rule records, sealing and discovery
+apps/web/                  Next.js site and API routes: the guided demo, Ana's page, the payouts page, both exchange consoles, timelines and the registry page
+scripts/                   npm run setup (testnet accounts, registry, DEMOEUR, the demo token) and npm run e2e (the three stories)
 docs/                      The draft SEP, and the last end-to-end run's transaction hashes
 .github/workflows/         CI: contract checks and builds, library and app checks, secret scan
 ```
@@ -298,11 +313,13 @@ docs/                      The draft SEP, and the last end-to-end run's transact
 - **Records live with the exchanges.** Each copy of the app keeps its own: a file when run locally, Redis on the live site. A transfer made on one copy has no timeline on another.
 - **The token checks the transfer, not the amount.** The record's amount stays off-chain, with only its salted hash on Stellar, so the demo token can't compare it with the payment; Exchange B checks the amount when it credits the payment. The token pays each transfer once, in a single payment.
 - **One account sends for each exchange.** Stellar takes one pending transaction per account at a time, and each demo exchange pays and signs from a single account. The app sends from an account one transaction at a time, taking turns through Redis on the live site, so a busy demo waits its turn rather than failing; a real exchange would spread its sends over several accounts.
+- **Minimal payout proofs.** Normal accounts (G) and XLM only: a passkey wallet can't send a transaction itself, so it can't prove for a payout this way yet. The payer keeps the request link; the page keeps no record of requests or payments, so it doesn't stop a second payment. Anyone with the link sees the payee's wallet and the amount. A throwaway wallet's key sits in the tab's session storage until the tab closes: fine for test XLM, never for real funds.
 - **A minimal passkey wallet.** One passkey per wallet, with no recovery: losing the passkey loses the wallet. The contract requires the user-present flag but not user verification, and it doesn't check the site's origin; the passkey itself signs only for the site that made it. Your browser remembers which wallet is yours, so clearing the site's data forgets its address.
 
 ## Roadmap
 
 - Discuss the [draft SEP](docs/sep_travelrule.md) with the Stellar community, then propose it to stellar-protocol. It specifies the registry's interface, the two `stellar.toml` fields (the Travel Rule endpoint and encryption key), both ownership-proof methods and the record exchange, with test vectors.
+- Payout proofs for passkey wallets and other assets, and a payer's view of many payouts at once.
 - More country profiles than the EU's and Brazil's.
 - Production key management, one deployment per exchange, and mainnet.
 
