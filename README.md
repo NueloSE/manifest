@@ -206,7 +206,7 @@ The app deploys each wallet from Exchange A's account, with SHA-256 of the publi
 |---|---|
 | Code | Wasm hash `10f30760875b706d801a28d00e1925740c43a0f1be5ded034900b317f371b6f6`, built by CI from commit [`157dd9f`](https://github.com/NueloSE/manifest/commit/157dd9fc8f6ef026b7f53b2154f9881b9eb769c8) ([run](https://github.com/NueloSE/manifest/actions/runs/52547846752)) |
 | Upload | [transaction](https://stellar.expert/explorer/testnet/tx/f180b7078d2df223158e66162f728bfce1f01e61ef50c11f6a5e4c171fcbe946) |
-| A wallet | [`CDUXZ…4F5L`](https://stellar.expert/explorer/testnet/contract/CDUXZQ3CKXKGEBATBSYY2ECRIZUBCEYUBZ4WQXMKMX4UOZLGWKBE4F5L), deployed by the last end-to-end run ([`31b229e2…`](https://stellar.expert/explorer/testnet/tx/31b229e20e0206d34cb43f0fad3a05338ba396d5f444ff1a63ed9feb0a2601a0)), which then proved control with it |
+| A wallet | [`CDGKN…WSU3`](https://stellar.expert/explorer/testnet/contract/CDGKNN6YMYJ7OY3H5OLZPMEVKUHNR6UQDEKBLMLUGYMFJLA5V6RVWSU3), deployed by the last end-to-end run ([`0ef945f2…`](https://stellar.expert/explorer/testnet/tx/0ef945f2b9abaa1c64f7b2ef16519e7e3899af45b3c7a10cf50e19a37332cf59)), which then proved control with it |
 
 Every passkey wallet the app deploys runs this code, and a passkey withdrawal's re-check compares the wallet's code with this hash. To check the code against CI's build:
 
@@ -244,7 +244,7 @@ Its events are SEP-41's: a payment that names a transfer publishes `transfer` wi
 | Token | [`CD7OCDANFI7EANF6DOAYT2OF2DBFZA5F5QPXCJYOY6FOTFBNENXPCM2V`](https://stellar.expert/explorer/testnet/contract/CD7OCDANFI7EANF6DOAYT2OF2DBFZA5F5QPXCJYOY6FOTFBNENXPCM2V), the live site's token; it reads the live site's registry, `CAFIUHCQ…FDNB` |
 | Code | Wasm hash `0d68eacddd09d279bd55bc7abb74d2ea41a0d1272049c3561f27878cf32b8150`, built by CI from commit [`09d30f2`](https://github.com/NueloSE/manifest/commit/09d30f2cbcc77d5e30b8d96f494e3784ea2e40d9) ([run](https://github.com/NueloSE/manifest/actions/runs/52658228269)) |
 | Upload, deploy and mint | [upload](https://stellar.expert/explorer/testnet/tx/5220d209a5d93047394e8d41a90d95e11e6b3e9baccfc529f2a817d86a4e3d10), [deploy](https://stellar.expert/explorer/testnet/tx/71e6ed24c536f51acfd91f386285c785cd59a887e5e8804b50bd2514b59bbe13), [100,000,000 TREUR for Exchange A](https://stellar.expert/explorer/testnet/tx/868d88cd85929269aff609a08bb2a5224b26a711ef49a17dbdb320a3ab32f5ae) |
-| A payment | [`e30ed852…`](https://stellar.expert/explorer/testnet/tx/e30ed852e2af5f2a9d83043f507f143b0675fbd04287471db60a9d15014f7ec3), from the last end-to-end run: 2,000 TREUR to Exchange B's account with muxed ID 16800167839368323136, the transfer Exchange B accepted |
+| A payment | [`31260ba3…`](https://stellar.expert/explorer/testnet/tx/31260ba3673f0471f4834872309b8ac2e46dc6f1799ae0c5cd7e8225c9d88920), from the last end-to-end run: 2,000 TREUR to Exchange B's account with muxed ID 4462593509016950898, the transfer Exchange B accepted |
 
 A transfer's re-check compares the code of the token that paid it with this hash. To check the code against CI's build:
 
@@ -258,26 +258,33 @@ Like the registry, it builds on macOS to the same functions in another order, so
 
 ## Transactions from the last end-to-end run
 
-`npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 30 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
+`npm run e2e` runs the three stories against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 30 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
 
 | Story 1 | Proof | Payment |
 |---|---|---|
-| Ana's demo wallet, proved on Stellar | [`fc49db0c…`](https://stellar.expert/explorer/testnet/tx/fc49db0c9f6aadd9e026a6a7bd61ddf9cabb560ce8b57ec74482e5ae4b32b71b) | [`035aebd1…`](https://stellar.expert/explorer/testnet/tx/035aebd1d87610c017766d82c8e15b3a7c0a55be9dff35da6c7cccc209431294): 1,500 DEMOEUR, with the transfer ID as memo ID |
-| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`7bf69f43…`](https://stellar.expert/explorer/testnet/tx/7bf69f43e7e296c99879c6e024ca36a54087fe7bcbf198afe939814f4c8f9dfb): 15 XLM, with the transfer ID as memo ID |
-| A new passkey wallet ([deployed](https://stellar.expert/explorer/testnet/tx/31b229e20e0206d34cb43f0fad3a05338ba396d5f444ff1a63ed9feb0a2601a0)), proved on Stellar by its passkey | [`b57a6c5d…`](https://stellar.expert/explorer/testnet/tx/b57a6c5d4ace184e2f8de00dfb9f5e60dd17009ce7d5d77d473ada79bc32b17a) | [`c7429f2d…`](https://stellar.expert/explorer/testnet/tx/c7429f2d10269279ecc995ef566291b2170e40a4094270dbf75b357c96c2bf8a): 1,500 DEMOEUR through DEMOEUR's token contract |
+| Ana's demo wallet, proved on Stellar | [`fd802cd0…`](https://stellar.expert/explorer/testnet/tx/fd802cd0bb2c3751bee07a8eb430c325107f59c02069c989b18d422318803d49) | [`b886e288…`](https://stellar.expert/explorer/testnet/tx/b886e288f1e50c70626f75d32f79a080177ed4a0315bdcbac013538bbb4d654a): 1,500 DEMOEUR, with the transfer ID as memo ID |
+| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`7ed0d424…`](https://stellar.expert/explorer/testnet/tx/7ed0d424ac676ff6ec91e156407b741a88ef18a3d0a9fba621a7831e76267353): 15 XLM, with the transfer ID as memo ID |
+| A new passkey wallet ([deployed](https://stellar.expert/explorer/testnet/tx/0ef945f2b9abaa1c64f7b2ef16519e7e3899af45b3c7a10cf50e19a37332cf59)), proved on Stellar by its passkey | [`24722f04…`](https://stellar.expert/explorer/testnet/tx/24722f045bbf5274b5714d096771867625b8a08a9d7d02fdb86031ca22f44965) | [`adeff063…`](https://stellar.expert/explorer/testnet/tx/adeff0630973e5131349cf1da3d7ddd35e8ea19bd9cec8b0557f7d7847afd85f): 1,500 DEMOEUR through DEMOEUR's token contract |
 
 Before that proof, the run had another passkey sign for the same wallet: the wallet's contract refused it, so nothing reached the chain.
 
 | Story 2 | Commit (the salted hash) | Decision | Payment through the demo token |
 |---|---|---|---|
-| Ana to Lucas, €2,000, accepted | [`a81ec0ce…`](https://stellar.expert/explorer/testnet/tx/a81ec0ce1f6cd13caa8c5578b38fb16fde37221f80acc538c9251f837ca7d728) | [`66db9fb6…`](https://stellar.expert/explorer/testnet/tx/66db9fb6628fcccaa7e0c49a4ec301f915ed368371791dc814c6ea7bd517cc2c): accepted | [`e30ed852…`](https://stellar.expert/explorer/testnet/tx/e30ed852e2af5f2a9d83043f507f143b0675fbd04287471db60a9d15014f7ec3): 2,000 TREUR, with the transfer ID as muxed ID |
-| Javier to Mariana, €750, rejected | [`cde4ef9c…`](https://stellar.expert/explorer/testnet/tx/cde4ef9c343d1b1e015aa3e60a9711aea55bab6e80a697bbb2b9a67a7603e48b) | [`cbd34a51…`](https://stellar.expert/explorer/testnet/tx/cbd34a5172124b26dd1b7b5e360f444d4914e5fd7536a451012e71007203b8d8): rejected | None: Exchange A won't pay, and the token would refuse |
+| Ana to Lucas, €2,000, accepted | [`3fdbe237…`](https://stellar.expert/explorer/testnet/tx/3fdbe237901186077ce81edfc8c3591642fd9ae724e9cf043966c2cc7e97a161) | [`50c44784…`](https://stellar.expert/explorer/testnet/tx/50c44784c851b4d0a49d49fa2b085cb5a5299d789ef0990c5c389aa62db075ff): accepted | [`31260ba3…`](https://stellar.expert/explorer/testnet/tx/31260ba3673f0471f4834872309b8ac2e46dc6f1799ae0c5cd7e8225c9d88920): 2,000 TREUR, with the transfer ID as muxed ID |
+| Javier to Mariana, €750, rejected | [`54e41115…`](https://stellar.expert/explorer/testnet/tx/54e411154b015320dbc2068ea37bf3f81498c801131e9ed66fd897a6b4980851) | [`15e54c25…`](https://stellar.expert/explorer/testnet/tx/15e54c2521bebd2e330d910267ef5c55d7a86001df4d18a00d7b40f60762e479): rejected | None: Exchange A won't pay, and the token would refuse |
 
 Around those payments, the run had Exchange A try payments the token must refuse, as simulations, which reach no ledger: before each decision and after the rejection (`NotCleared`), a second payment of the accepted transfer (`AlreadyPaid`), and one that names no transfer (`NoTransferId`). The token refused each.
 
-Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/676937870935675295), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/11168804087046709213), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/16800167839368323136) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/6722274502997356767).
+Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/17036149988014639219), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/2229506500784916476), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/4462593509016950898) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/17840419709978102969).
 
 The run recomputes each committed hash from the record and its salt, and checks that the commit transaction, as stored on Stellar, holds none of the record's personal details or its amount.
+
+| Story 3 | Proof | Payment |
+|---|---|---|
+| A new wallet funded by Friendbot, proved on Stellar from its own account | [`7abd583e…`](https://stellar.expert/explorer/testnet/tx/7abd583e1f152f3f858d0681a66098d324d51c1c754487e64920c7667ec9c4fd) | [`498e5694…`](https://stellar.expert/explorer/testnet/tx/498e5694c74b79a828f62f59338a0f6337ac1c1512898bd0a93850fd1e996d0c): 25 XLM from the payer, with the payout ID as memo ID |
+| A wallet not on testnet yet, proved with a signed message | Off-chain | [`4abd2901…`](https://stellar.expert/explorer/testnet/tx/4abd2901d95a7566ae83dd9a609904c1a9593c26d32ce6d53ac88150006971cc): 5 XLM that opened its account, with the payout ID as memo ID |
+
+Story 3 involves no exchange: the payer and both payees are new wallets the run makes, and each transaction comes from one of them. Before the proof, the payer's check found none; after it, the proof didn't count for another request, and a stranger's signed message didn't count either.
 
 ## Tests and CI
 
