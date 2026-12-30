@@ -12,6 +12,7 @@ import {
   DiscoveryError,
   boxKeyPair,
   bytesToHex,
+  demoTokenAddress,
   fakeTransferRecord,
   newBoxSecretKey,
   readTravelRuleToml,
@@ -29,6 +30,8 @@ const issuer = Keypair.random();
 const boxA = newBoxSecretKey();
 const boxB = newBoxSecretKey();
 const DEMOEUR = `DEMOEUR:${issuer.publicKey()}`;
+const TOKEN = demoTokenAddress({ admin: issuer.publicKey(), registryId, networkPassphrase: Networks.TESTNET });
+const TREUR = `TREUR:${TOKEN}`;
 const COMMIT_TX = "c1".repeat(32);
 const DECIDE_TX = "d1".repeat(32);
 const PAY_TX = "e1".repeat(32);
@@ -38,6 +41,8 @@ const PAY_TX = "e1".repeat(32);
 type OnchainTransfer = NonNullable<Awaited<ReturnType<Chain["getTransfer"]>>>;
 let registry: Map<string, OnchainTransfer>;
 let payments: Map<string, PaymentFacts>;
+/** The transfers the demo token has paid: its paid(id). */
+let tokenPaid: Set<string>;
 
 const chain = {
   vaspOf: vi.fn<Chain["vaspOf"]>(),
@@ -45,6 +50,8 @@ const chain = {
   accountState: vi.fn<Chain["accountState"]>(),
   submitProveControl: vi.fn<Chain["submitProveControl"]>(),
   pay: vi.fn<Chain["pay"]>(),
+  payToken: vi.fn<Chain["payToken"]>(),
+  findTokenPayment: vi.fn<Chain["findTokenPayment"]>(),
   getVasp: vi.fn<Chain["getVasp"]>(),
   getTransfer: vi.fn<Chain["getTransfer"]>(),
   isCleared: vi.fn<Chain["isCleared"]>(),
@@ -117,6 +124,7 @@ beforeEach(() => {
 
   registry = new Map();
   payments = new Map();
+  tokenPaid = new Set();
   chain.vaspOf.mockImplementation(async (account) =>
     account === exchangeA.publicKey() ? "exchange_a" : account === exchangeB.publicKey() ? "exchange_b" : null,
   );
@@ -157,10 +165,28 @@ beforeEach(() => {
       at: "2026-12-29T10:00:20.000Z",
       source: exchangeA.publicKey(),
       memoId,
-      payments: [{ from: exchangeA.publicKey(), to: destination, asset: DEMOEUR, amount: payout.amount }],
+      payments: [{ from: exchangeA.publicKey(), to: destination, asset: DEMOEUR, amount: payout.amount, muxedId: null }],
     });
     return { hash: PAY_TX, ledger: 2_003 };
   });
+  // The demo token: it asks the registry, and pays each transfer once.
+  chain.payToken.mockImplementation(async ({ destination, transferId, amount }) => {
+    if (registry.get(transferId)?.status.tag !== "Accepted") throw new Error("HostError: Error(Contract, #6)");
+    if (tokenPaid.has(transferId)) throw new Error("HostError: Error(Contract, #8)");
+    tokenPaid.add(transferId);
+    payments.set(PAY_TX, {
+      hash: PAY_TX,
+      ledger: 2_003,
+      at: "2026-12-29T10:00:20.000Z",
+      source: exchangeA.publicKey(),
+      memoId: null,
+      payments: [{ from: exchangeA.publicKey(), to: destination, asset: TREUR, amount, muxedId: transferId }],
+    });
+    return { hash: PAY_TX, ledger: 2_003 };
+  });
+  chain.findTokenPayment.mockImplementation(async ({ transferId }) =>
+    tokenPaid.has(transferId) ? { txHash: PAY_TX, ledger: 2_003, at: "2026-12-29T10:00:20Z", value: {} } : null,
+  );
   chain.getPayment.mockImplementation(async (hash) => payments.get(hash) ?? null);
   peers.discover.mockImplementation(async (id) => discovered(id));
   peers.post.mockImplementation(postToInbox);
@@ -224,13 +250,13 @@ describe("story 2: Exchange A to Exchange B", () => {
       to: "exchange_b",
       amount: "2000.00",
       destination: exchangeB.publicKey(),
-      payout: { asset: "DEMOEUR", amount: "2000.0000000" },
+      payout: { asset: "TREUR", amount: "2000.0000000" },
       originator: "ana",
       beneficiary: "lucas",
       status: "ready",
       counterparty: { id: "exchange_b", name: "Exchange B Demo Ltda.", endpoint: "http://localhost:3000/api/vasps/exchange_b/inbox" },
     });
-    expect(created.record.transfer).toMatchObject({ transferId: created.id, asset: DEMOEUR, network: Networks.TESTNET });
+    expect(created.record.transfer).toMatchObject({ transferId: created.id, asset: TREUR, network: Networks.TESTNET });
     expect(peers.discover).toHaveBeenCalledWith("exchange_b");
 
     // A seals it for B, B takes it, A commits the hash.
@@ -261,21 +287,79 @@ describe("story 2: Exchange A to Exchange B", () => {
     const seen = await transfer(created.id);
     expect(seen).toMatchObject({ status: "accepted", decision: { accepted: true, txHash: DECIDE_TX, ledger: 2_002 } });
 
-    // A pays with the transfer ID as memo, and B checks the payment on Stellar.
+    // A pays through the demo token, which names the transfer in the
+    // destination's muxed ID, and B checks the payment on Stellar.
     const paid = await json<VaspTransfer>(pay(created.id));
     expect(paid).toMatchObject({ status: "paid", payment: { txHash: PAY_TX, ledger: 2_003 }, paymentNotice: { delivered: true } });
-    expect(chain.pay).toHaveBeenCalledWith({
-      destination: exchangeB.publicKey(),
-      payout: { asset: "DEMOEUR", amount: "2000.0000000", createsAccount: false },
-      memoId: created.id,
-    });
+    expect(chain.payToken).toHaveBeenCalledWith({ destination: exchangeB.publicKey(), transferId: created.id, amount: "2000.0000000" });
+    expect(chain.pay).not.toHaveBeenCalled();
     const [after] = await inbox();
-    expect(after).toMatchObject({ status: "paid", payment: { txHash: PAY_TX, amount: "2000.0000000", asset: DEMOEUR } });
+    expect(after).toMatchObject({ status: "paid", payment: { txHash: PAY_TX, amount: "2000.0000000", asset: TREUR } });
 
     // Lists show the newest first.
     const listed = await json<VaspTransfer[]>(transfersRoute.GET());
     expect(listed.map((t) => t.id)).toEqual([created.id]);
     expect(listed[0]!.status).toBe("paid");
+  });
+
+  it("recovers a token payment that landed without its answer", async () => {
+    const created = await create();
+    await send(created.id);
+    await decide(created.id, true);
+    const real = chain.payToken.getMockImplementation()!;
+    chain.payToken.mockImplementationOnce(async (args) => {
+      await real(args);
+      throw new Error("lost connection");
+    });
+    expect((await pay(created.id)).status).toBe(502);
+    expect((await transfer(created.id)).status).toBe("accepted");
+
+    // The retry hits the token's AlreadyPaid, and finds the payment's event.
+    const retried = await json<VaspTransfer>(pay(created.id));
+    expect(retried).toMatchObject({ status: "paid", payment: { txHash: PAY_TX, ledger: 2_003 }, paymentNotice: { delivered: true } });
+    expect(chain.findTokenPayment).toHaveBeenCalledWith({ destination: exchangeB.publicKey(), transferId: created.id, fromLedger: 2_001 });
+  });
+
+  it("says what the token's refusals mean, and lets a refused payment be tried again", async () => {
+    const created = await create();
+    await send(created.id);
+    await decide(created.id, true);
+    const refusals: [string, number, string][] = [
+      ["#6", 409, "not_cleared"],
+      ["#7", 409, "wrong_exchanges"],
+      ["#2", 502, "float_empty"],
+      ["#8", 409, "already_paid"], // paid, but its event isn't found yet
+    ];
+    for (const [code, status, name] of refusals) {
+      chain.payToken.mockRejectedValueOnce(new Error(`HostError: Error(Contract, ${code})`));
+      const res = await pay(created.id);
+      expect([res.status, (await json<{ code: string }>(res)).code], code).toEqual([status, name]);
+      expect((await transfer(created.id)).status).toBe("accepted");
+    }
+    expect((await json<VaspTransfer>(pay(created.id))).status).toBe("paid");
+  });
+
+  it("pays a transfer made before the demo token in DEMOEUR, with the transfer ID as memo ID", async () => {
+    const created = await create();
+    // As such a transfer was kept: a DEMOEUR record and payout.
+    const { getStore } = await import("@/lib/server/store");
+    await getStore(registryId).update("transfers", created.id, (current) => ({
+      ...current,
+      payout: { asset: "DEMOEUR", amount: current.payout.amount },
+      record: { ...current.record, transfer: { ...current.record.transfer, asset: DEMOEUR } },
+    }));
+    await send(created.id);
+    await decide(created.id, true);
+
+    const paid = await json<VaspTransfer>(pay(created.id));
+    expect(paid).toMatchObject({ status: "paid", payout: { asset: "DEMOEUR" }, paymentNotice: { delivered: true } });
+    expect(chain.pay).toHaveBeenCalledWith({
+      destination: exchangeB.publicKey(),
+      payout: { asset: "DEMOEUR", amount: "2000.0000000", createsAccount: false },
+      memoId: created.id,
+    });
+    expect(chain.payToken).not.toHaveBeenCalled();
+    expect((await inbox())[0]).toMatchObject({ status: "paid", payment: { asset: DEMOEUR } });
   });
 
   it("sends once: a second send changes nothing", async () => {
@@ -349,6 +433,7 @@ describe("story 2: Exchange A to Exchange B", () => {
     expect(res.status).toBe(409);
     expect((await json<{ error: string }>(res)).error).toMatch(/rejected this transfer on Stellar/);
     expect(chain.pay).not.toHaveBeenCalled();
+    expect(chain.payToken).not.toHaveBeenCalled();
   });
 
   it("keeps a decision once made", async () => {
@@ -396,14 +481,14 @@ describe("story 2: Exchange A to Exchange B", () => {
 });
 
 describe("Exchange B's inbox", () => {
-  function sealed(change: (record: ReturnType<typeof fakeTransferRecord>) => void = () => {}) {
+  function sealed(change: (record: ReturnType<typeof fakeTransferRecord>) => void = () => {}, asset = TREUR) {
     const record = fakeTransferRecord({
       transfer: {
         transferId: "123456789",
         originatingVasp: "exchange_a",
         beneficiaryVasp: "exchange_b",
         amount: "2000.00",
-        asset: DEMOEUR,
+        asset,
         destination: exchangeB.publicKey(),
         network: Networks.TESTNET,
       },
@@ -451,22 +536,55 @@ describe("Exchange B's inbox", () => {
     }
   });
 
-  it("checks a payment notice against Stellar before believing it", async () => {
-    const { envelope, payloadHash } = sealed();
+  /** Delivers a record for transfer 123456789, commits its hash and accepts it, as A and B would. */
+  async function accepted(asset: string) {
+    const { envelope, payloadHash } = sealed(undefined, asset);
     const delivered = await deliver(envelope);
     expect(delivered.status, JSON.stringify(await delivered.clone().json())).toBe(201);
-    chain.commit.mockClear();
     await chain.commit({ exchange: exchangeA, transferId: "123456789", fromVasp: "exchange_a", toVasp: "exchange_b", payloadHash });
     await decide("123456789", true);
+  }
+  const notice = (tx_hash: string) => ({ type: "payment", transfer_id: "123456789", from_vasp: "exchange_a", tx_hash });
 
-    const notice = (tx_hash: string) => ({ type: "payment", transfer_id: "123456789", from_vasp: "exchange_a", tx_hash });
+  it("checks a token payment's muxed ID, amount and sender on Stellar before believing it", async () => {
+    await accepted(TREUR);
+    const base: PaymentFacts = {
+      hash: PAY_TX,
+      ledger: 9,
+      at: "2026-12-29T10:00:20.000Z",
+      source: exchangeA.publicKey(),
+      memoId: null,
+      payments: [{ from: exchangeA.publicKey(), to: exchangeB.publicKey(), asset: TREUR, amount: "2000.0000000", muxedId: "123456789" }],
+    };
+    const wrong: [Partial<PaymentFacts>, RegExp][] = [
+      [{ payments: [{ ...base.payments[0]!, muxedId: "1" }] }, /doesn't name transfer 123456789 in its destination/],
+      [{ payments: [{ ...base.payments[0]!, muxedId: null }], memoId: "123456789" }, /doesn't name transfer 123456789 in its destination/],
+      [{ payments: [{ ...base.payments[0]!, amount: "1999.9999999" }] }, /pays 1999\.9999999 TREUR, but the record says 2000\.00 TREUR/],
+      [{ payments: [{ ...base.payments[0]!, asset: DEMOEUR }] }, /pays 2000\.0000000 DEMOEUR, but the record says 2000\.00 TREUR/],
+      [{ payments: [{ ...base.payments[0]!, to: Keypair.random().publicKey() }] }, /pays nothing to exchange_b's account/],
+      [{ payments: [{ ...base.payments[0]!, from: Keypair.random().publicKey() }] }, /doesn't come from an account the registry links to exchange_a/],
+    ];
+    for (const [change, message] of wrong) {
+      payments.set(PAY_TX, { ...base, ...change });
+      const res = await deliver(notice(PAY_TX));
+      expect(res.status, JSON.stringify(await res.clone().json())).toBe(422);
+      expect((await json<{ error: string }>(res)).error).toMatch(message);
+    }
+
+    payments.set(PAY_TX, base);
+    expect((await deliver(notice(PAY_TX))).status).toBe(201);
+    expect((await inbox())[0]).toMatchObject({ status: "paid", payment: { txHash: PAY_TX, asset: TREUR } });
+  });
+
+  it("checks a DEMOEUR payment's memo, from before the demo token, the same way", async () => {
+    await accepted(DEMOEUR);
     const base: PaymentFacts = {
       hash: PAY_TX,
       ledger: 9,
       at: "2026-12-29T10:00:20.000Z",
       source: exchangeA.publicKey(),
       memoId: "123456789",
-      payments: [{ from: exchangeA.publicKey(), to: exchangeB.publicKey(), asset: DEMOEUR, amount: "2000.0000000" }],
+      payments: [{ from: exchangeA.publicKey(), to: exchangeB.publicKey(), asset: DEMOEUR, amount: "2000.0000000", muxedId: null }],
     };
     const wrong: [Partial<PaymentFacts>, RegExp][] = [
       [{ memoId: "1" }, /memo isn't transfer 123456789/],

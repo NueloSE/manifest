@@ -19,6 +19,7 @@ import {
 import {
   RegistryClient,
   bytesToHex,
+  demoTokenTransfer,
   deployPasskeyWallet,
   getTransfer,
   getVasp,
@@ -26,13 +27,14 @@ import {
   passkeyWalletAddress,
   submitProveControl,
   submitTransaction,
+  tokenTransferCall,
   vaspOf,
   whileBusy,
   type SubmittedTransaction,
   type TransferRecord,
   type Vasp,
 } from "@manifest/sdk";
-import { amountToStroops, type Payout } from "@/lib/withdrawal";
+import { amountToStroops, stroopsToAmount, type Payout } from "@/lib/withdrawal";
 import type { ServerConfig } from "./config";
 import { getSendQueue, type SendQueue } from "./send-queue";
 
@@ -60,8 +62,13 @@ export interface PaymentFacts {
   source: string;
   /** The memo ID in decimal, or null when the memo isn't an ID. */
   memoId: string | null;
-  /** Each payment operation; `asset` is "XLM" or "CODE:ISSUER". */
-  payments: { from: string; to: string; asset: string; amount: string }[];
+  /**
+   * Each payment: a payment operation, or a call to transfer on a token
+   * contract. `asset` is "XLM", "CODE:ISSUER", or for a token "CODE:CONTRACT"
+   * (just the contract when it's neither DEMOEUR's nor the demo token).
+   * `muxedId` is the ID a token payment's muxed destination carried.
+   */
+  payments: { from: string; to: string; asset: string; amount: string; muxedId: string | null }[];
 }
 
 export interface Chain {
@@ -82,6 +89,18 @@ export interface Chain {
    * through DEMOEUR's token contract. A contract call can't carry a memo.
    */
   payContract(params: { destination: string; amount: string }): Promise<SubmittedTransaction>;
+  /**
+   * Pays the demo token (TREUR) from Exchange A's account to another
+   * exchange's account, named with the transfer ID as muxed ID. The token
+   * refuses unless the registry shows the transfer as accepted, and pays
+   * each transfer once.
+   */
+  payToken(params: { destination: string; transferId: string; amount: string }): Promise<SubmittedTransaction>;
+  /**
+   * The demo token's payment of a transfer from Exchange A to `destination`,
+   * searched from `fromLedger` on; null if none is found.
+   */
+  findTokenPayment(params: { destination: string; transferId: string; fromLedger: number }): Promise<FoundEvent | null>;
   /** Whether a contract is deployed at a C address, and the hash of the wasm it runs (null for other code). */
   contractCode(address: string): Promise<{ exists: boolean; wasmHash: string | null }>;
   /**
@@ -117,6 +136,10 @@ export interface Chain {
   /** The registry's admin, and the hash of the wasm its instance runs (null for code that isn't wasm). */
   registryInfo(): Promise<{ admin: string; wasmHash: string | null }>;
 }
+
+/** Events read per page, and pages read at most, when searching the token's payments. */
+const EVENT_PAGE = 100;
+const MAX_EVENT_PAGES = 5;
 
 /**
  * Stellar for the routes. Each send from an exchange's account waits its turn
@@ -165,6 +188,30 @@ export function getChain(config: ServerConfig, queue: SendQueue = getSendQueue()
     return queue.run(exchange.publicKey(), () =>
       submitTransaction({ server, source: exchange, networkPassphrase: config.networkPassphrase, operations, memo }),
     );
+  }
+
+  /**
+   * Contract events matching `filters`, from `startLedger` on. RPC keeps a
+   * window of recent ledgers; asked for older ones, it starts at its oldest.
+   */
+  async function eventsFrom(filters: rpc.Api.EventFilter[], startLedger: number, limit = EVENT_PAGE) {
+    const query = (start: number) => whileBusy(() => server.getEvents({ startLedger: start, filters, limit }));
+    try {
+      return await query(startLedger);
+    } catch (error) {
+      const oldest = /ledger range: (\d+)/.exec(String(error))?.[1];
+      if (!oldest) throw error;
+      return query(Number(oldest));
+    }
+  }
+
+  /** How a payment through a token contract names its asset: "CODE:CONTRACT" for the tokens this app knows. */
+  function tokenAsset(contract: string): string {
+    if (contract === config.demoToken.contractId) return `${config.demoToken.code}:${contract}`;
+    if (contract === config.demoeur.contractId(config.networkPassphrase)) {
+      return `${config.demoeur.getCode()}:${config.demoeur.getIssuer()}`;
+    }
+    return contract;
   }
 
   return {
@@ -224,6 +271,40 @@ export function getChain(config: ServerConfig, queue: SendQueue = getSendQueue()
       ]);
     },
 
+    payToken({ destination, transferId, amount }) {
+      return sendFromExchange([
+        demoTokenTransfer({
+          token: config.demoToken.contractId,
+          from: exchange.publicKey(),
+          to: destination,
+          transferId,
+          amount: amountToStroops(amount),
+        }),
+      ]);
+    },
+
+    async findTokenPayment({ destination, transferId, fromLedger }) {
+      // The token's transfer event: topics [transfer, from, to], and the
+      // muxed ID in its data. Exchange A pays the same account again and
+      // again, so the muxed ID picks out this transfer's payment.
+      const topics = [
+        xdr.ScVal.scvSymbol("transfer").toXDR("base64"),
+        nativeToScVal(exchange.publicKey(), { type: "address" }).toXDR("base64"),
+        nativeToScVal(destination, { type: "address" }).toXDR("base64"),
+      ];
+      const filters = [{ type: "contract" as const, contractIds: [config.demoToken.contractId], topics: [topics] }];
+      let page = await eventsFrom(filters, fromLedger);
+      for (let pages = 1; ; pages++) {
+        const event = page.events.find(
+          (found) => String((scValToNative(found.value) as { to_muxed_id?: unknown } | null)?.to_muxed_id) === transferId,
+        );
+        if (event) return { txHash: event.txHash, ledger: event.ledger, at: event.ledgerClosedAt, value: scValToNative(event.value) };
+        if (page.events.length < EVENT_PAGE || pages >= MAX_EVENT_PAGES) return null;
+        const cursor = page.cursor;
+        page = await whileBusy(() => server.getEvents({ filters, cursor, limit: EVENT_PAGE }));
+      }
+    },
+
     contractCode,
 
     async deployPasskeyWallet(publicKey) {
@@ -274,23 +355,7 @@ export function getChain(config: ServerConfig, queue: SendQueue = getSendQueue()
         nativeToScVal(BigInt(transferId), { type: "u64" }).toXDR("base64"),
         ...(name === "transfer_committed" ? ["*", "*"] : []),
       ];
-      const query = (startLedger: number) =>
-        whileBusy(() =>
-          server.getEvents({
-            startLedger,
-            filters: [{ type: "contract", contractIds: [config.registryId], topics: [topics] }],
-            limit: 5,
-          }),
-        );
-      let response;
-      try {
-        response = await query(fromLedger);
-      } catch (error) {
-        // RPC keeps a window of recent ledgers; start at its oldest if asked for older.
-        const oldest = /ledger range: (\d+)/.exec(String(error))?.[1];
-        if (!oldest) throw error;
-        response = await query(Number(oldest));
-      }
+      const response = await eventsFrom([{ type: "contract", contractIds: [config.registryId], topics: [topics] }], fromLedger, 5);
       const event = response.events[0];
       if (!event) return null;
       return { txHash: event.txHash, ledger: event.ledger, at: event.ledgerClosedAt, value: scValToNative(event.value) };
@@ -301,18 +366,23 @@ export function getChain(config: ServerConfig, queue: SendQueue = getSendQueue()
       if (response.status !== rpc.Api.GetTransactionStatus.SUCCESS) return null;
       const parsed = TransactionBuilder.fromXDR(response.envelopeXdr, config.networkPassphrase);
       const tx = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
-      const payments = tx.operations.flatMap((op) =>
-        op.type === "payment"
-          ? [
-              {
-                from: op.source ?? tx.source,
-                to: op.destination,
-                asset: op.asset.isNative() ? "XLM" : `${op.asset.getCode()}:${op.asset.getIssuer()}`,
-                amount: op.amount,
-              },
-            ]
-          : [],
-      );
+      const payments = tx.operations.flatMap((op): PaymentFacts["payments"] => {
+        if (op.type === "payment") {
+          return [
+            {
+              from: op.source ?? tx.source,
+              to: op.destination,
+              asset: op.asset.isNative() ? "XLM" : `${op.asset.getCode()}:${op.asset.getIssuer()}`,
+              amount: op.amount,
+              muxedId: null,
+            },
+          ];
+        }
+        const call = tokenTransferCall(op);
+        return call
+          ? [{ from: call.from, to: call.to, asset: tokenAsset(call.token), amount: stroopsToAmount(call.amount), muxedId: call.muxedId }]
+          : [];
+      });
       return {
         hash: txHash,
         ledger: response.ledger,

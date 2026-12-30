@@ -26,7 +26,7 @@ import {
   recordParties,
   type TransferRecord,
 } from "@manifest/sdk";
-import { RECEIVING_PROFILE, type InboxEntry, type InboxStatus, type InboxView } from "@/lib/transfer";
+import { RECEIVING_PROFILE, isTokenAsset, type InboxEntry, type InboxStatus, type InboxView } from "@/lib/transfer";
 import { exchangeById, type ExchangeConfig } from "./config";
 import { ApiError, failedOnStellar, transferIdFrom } from "./http";
 import { assertNotBusy, type Services } from "./services";
@@ -145,12 +145,19 @@ async function receivePayment(s: Services, exchange: ExchangeConfig, notice: Rec
   const facts = await s.chain.getPayment(txHash);
   if (!facts) throw new ApiError(404, "no_transaction", "There's no successful transaction with that hash on testnet.");
   const { transfer } = entry.record;
-  if (facts.memoId !== transferId) {
-    throw new ApiError(422, "payment_mismatch", `That transaction's memo isn't transfer ${transferId}.`);
-  }
-  const payment = facts.payments.find((p) => p.to === exchange.keypair.publicKey());
-  if (!payment) {
-    throw new ApiError(422, "payment_mismatch", `That transaction pays nothing to ${exchange.id}'s account.`);
+  const toUs = facts.payments.filter((p) => p.to === exchange.keypair.publicKey());
+  const mismatch = (message: string) => new ApiError(422, "payment_mismatch", message);
+  let payment;
+  if (isTokenAsset(transfer.asset)) {
+    // A token payment is a contract call, which can't carry a memo: its
+    // destination names the transfer, as a muxed address.
+    if (toUs.length === 0) throw mismatch(`That transaction pays nothing to ${exchange.id}'s account.`);
+    payment = toUs.find((p) => p.muxedId === transferId);
+    if (!payment) throw mismatch(`That transaction's payment doesn't name transfer ${transferId} in its destination.`);
+  } else {
+    if (facts.memoId !== transferId) throw mismatch(`That transaction's memo isn't transfer ${transferId}.`);
+    payment = toUs[0];
+    if (!payment) throw mismatch(`That transaction pays nothing to ${exchange.id}'s account.`);
   }
   const paid = toStroops(payment.amount);
   if (payment.asset !== transfer.asset || paid === null || paid !== toStroops(transfer.amount)) {

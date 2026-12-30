@@ -12,9 +12,13 @@
 //      contract, which pays contract (C...) wallets.
 //   6. The passkey wallet's code, which each passkey wallet is deployed
 //      from. It's usually on testnet already, built by CI.
+//   7. The demo token (TREUR), which pays one exchange from another only
+//      for a transfer the registry shows as accepted: deployed for this
+//      registry from the DEMOEUR issuer's account, with 100,000,000 TREUR
+//      for Exchange A to pay with.
 //
 // Run it again to finish an interrupted setup, or to refill Exchange A's
-// DEMOEUR: it checks the chain and skips whatever is done. `npm run setup --
+// DEMOEUR and TREUR: it checks the chain and skips whatever is done. `npm run setup --
 // --fresh` starts over with new accounts and a new registry, and
 // `--settings=PATH` writes the settings to PATH instead. It prints public
 // addresses and transaction hashes, never a secret key.
@@ -23,9 +27,21 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import { Asset, Contract, Keypair, Operation, StrKey, rpc, xdr } from "@stellar/stellar-sdk";
+import { Asset, Contract, Keypair, Operation, StrKey, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
-import { RegistryClient, bytesToBase64, bytesToHex, sha256, submitTransaction, testnet, whileBusy } from "@manifest/sdk";
+import {
+  DEMO_TOKEN,
+  RegistryClient,
+  bytesToBase64,
+  bytesToHex,
+  demoTokenAddress,
+  deployDemoToken,
+  sha256,
+  submitTransaction,
+  testnet,
+  tokenBalance,
+  whileBusy,
+} from "@manifest/sdk";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // --settings=PATH writes the settings elsewhere, such as for a deployment
@@ -35,11 +51,15 @@ const settingsArg = process.argv.find((arg) => arg.startsWith("--settings="))?.s
 const envFile = settingsArg ? resolve(settingsArg) : resolve(root, "apps/web/.env.local");
 const localWasm = resolve(root, "target/wasm32v1-none/release/manifest_registry.wasm");
 const localPasskeyWasm = resolve(root, "target/wasm32v1-none/release/manifest_passkey_wallet.wasm");
+const localTokenWasm = resolve(root, "target/wasm32v1-none/release/manifest_demo_token.wasm");
 const fresh = process.argv.includes("--fresh");
 
 const { networkPassphrase, rpcUrl } = testnet;
 const server = new rpc.Server(rpcUrl);
-/** Exchange A's DEMOEUR float. Setup refills it whenever it falls below a tenth, so a busy demo can't drain it for good. */
+/**
+ * Exchange A's DEMOEUR float, and its TREUR float. Setup refills each
+ * whenever it falls below a tenth, so a busy demo can't drain it for good.
+ */
 const DEMOEUR_FLOAT = 100_000_000n;
 const STROOPS_PER_UNIT = 10_000_000n;
 
@@ -116,6 +136,10 @@ async function main(): Promise<void> {
   await retrying("Passkey wallets", () => ensurePasskeyWalletCode(env, keys.admin));
   env.save();
 
+  // 7. The demo token.
+  await retrying("The demo token", () => ensureDemoToken(env, keys, registryId));
+  env.save();
+
   console.log(`\nDone. Keys are in ${relative(root, envFile)}: git ignores it; never commit or share it.`);
   if (!settingsArg) console.log("Next: npm run dev, then open http://localhost:3000; the guided demo is at /demo");
 }
@@ -141,7 +165,7 @@ async function retrying<T>(what: string, run: () => Promise<T>): Promise<T> {
 }
 
 function step(n: number, text: string): void {
-  console.log(`${n}/6  ${text}`);
+  console.log(`${n}/7  ${text}`);
 }
 
 function explorer(kind: "tx" | "contract", id: string): string {
@@ -218,6 +242,16 @@ async function ensureRegistry(env: EnvFile, admin: Keypair): Promise<string> {
 
 async function contractExists(contractId: string): Promise<boolean> {
   return (await whileBusy(() => server.getLedgerEntries(new Contract(contractId).getFootprint()))).entries.length > 0;
+}
+
+/** The hash of the wasm a deployed contract runs, from its instance entry; null for a missing contract or other code. */
+async function contractWasmHash(contractId: string): Promise<string | null> {
+  const [entry] = (await whileBusy(() => server.getLedgerEntries(new Contract(contractId).getFootprint()))).entries;
+  const data = entry?.val;
+  if (data?.type !== "contractData") return null;
+  const value = data.contractData.val;
+  const executable = value.type === "scvContractInstance" ? value.instance.executable : null;
+  return executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
 }
 
 async function codeExists(wasmHashHex: string): Promise<boolean> {
@@ -366,19 +400,37 @@ async function trustlineBalance(address: string, asset: Asset): Promise<bigint |
  * build instead.
  */
 async function ensurePasskeyWalletCode(env: EnvFile, payer: Keypair): Promise<void> {
-  const pinned: string = testnet.passkeyWallet.wasmHash;
-  if (await codeExists(pinned)) {
-    env.set("MANIFEST_PASSKEY_WALLET_WASM_HASH", pinned);
-    step(6, `Passkey wallets deploy from the code already on testnet: ${pinned}`);
-    return;
-  }
-  if (!existsSync(localPasskeyWasm)) {
+  const code = await ensureCode("The passkey wallet's code", testnet.passkeyWallet.wasmHash, localPasskeyWasm, payer);
+  // The app takes the pinned hash unless this setting names another.
+  if (code.wasmHash !== testnet.passkeyWallet.wasmHash) env.set("MANIFEST_PASSKEY_WALLET_WASM_HASH", code.wasmHash);
+  else env.unset("MANIFEST_PASSKEY_WALLET_WASM_HASH");
+  step(
+    6,
+    code.local
+      ? `Passkey wallets deploy from a local build of their code: ${code.wasmHash}`
+      : `Passkey wallets deploy from the code already on testnet: ${code.wasmHash}`,
+  );
+}
+
+/**
+ * Makes sure a contract's code is on testnet: CI's build (`pinned`), unless
+ * a testnet reset removed it. Then setup uploads the local build at
+ * `localWasm` instead, and says so with `local`.
+ */
+async function ensureCode(
+  what: string,
+  pinned: string,
+  localWasm: string,
+  payer: Keypair,
+): Promise<{ wasmHash: string; local: boolean }> {
+  if (await codeExists(pinned)) return { wasmHash: pinned, local: false };
+  if (!existsSync(localWasm)) {
     throw new SetupError(
-      `The passkey wallet's code (${pinned}) isn't on testnet, which may have been reset. ` +
+      `${what} (${pinned}) isn't on testnet, which may have been reset. ` +
         "Build it with `stellar contract build` (needs Rust), then run setup again to upload it.",
     );
   }
-  const wasm = readFileSync(localPasskeyWasm);
+  const wasm = readFileSync(localWasm);
   const wasmHash = bytesToHex(sha256(wasm));
   if (!(await codeExists(wasmHash))) {
     const upload = await submitTransaction({
@@ -387,10 +439,61 @@ async function ensurePasskeyWalletCode(env: EnvFile, payer: Keypair): Promise<vo
       networkPassphrase,
       operations: [Operation.uploadContractWasm({ wasm })],
     });
-    console.log(`     Uploaded the code from ${relative(root, localPasskeyWasm)}: ${explorer("tx", upload.hash)}`);
+    console.log(`     Uploaded the code from ${relative(root, localWasm)}: ${explorer("tx", upload.hash)}`);
   }
-  env.set("MANIFEST_PASSKEY_WALLET_WASM_HASH", wasmHash);
-  step(6, `Passkey wallets deploy from a local build of their code: ${wasmHash}`);
+  return { wasmHash, local: true };
+}
+
+// --- 7. The demo token --------------------------------------------------------
+
+/**
+ * Deploys the demo token (TREUR) for this registry unless it's there, and
+ * tops up Exchange A's TREUR. The DEMOEUR issuer deploys it and is its
+ * admin, so the app finds it from the issuer and the registry, with no
+ * setting of its own; only the code it runs is recorded, when that isn't
+ * CI's build.
+ */
+async function ensureDemoToken(env: EnvFile, keys: Record<Role, Keypair>, registryId: string): Promise<void> {
+  const issuer = keys.issuer;
+  const token = demoTokenAddress({ admin: issuer.publicKey(), registryId, networkPassphrase });
+  const done: string[] = [];
+  // Null until it's deployed.
+  let runs = await contractWasmHash(token);
+  if (runs === null) {
+    const code = await ensureCode("The demo token's code", testnet.demoToken.wasmHash, localTokenWasm, issuer);
+    const sent = await deployDemoToken({ server, admin: issuer, registryId, networkPassphrase, wasmHash: code.wasmHash });
+    runs = code.wasmHash;
+    done.push(`deployed from ${code.local ? "a local build" : "the code already on testnet"}`);
+    console.log(`     ${explorer("tx", sent.hash)}`);
+  }
+  if (runs && runs !== testnet.demoToken.wasmHash) env.set("MANIFEST_DEMO_TOKEN_WASM_HASH", runs);
+  else env.unset("MANIFEST_DEMO_TOKEN_WASM_HASH");
+
+  const held = await tokenBalance(server, networkPassphrase, token, keys.exchangeA.publicKey());
+  const float = DEMOEUR_FLOAT * STROOPS_PER_UNIT;
+  if (held < float / 10n) {
+    const sent = await submitTransaction({
+      server,
+      source: issuer,
+      networkPassphrase,
+      operations: [
+        Operation.invokeContractFunction({
+          contract: token,
+          function: "mint",
+          args: [nativeToScVal(keys.exchangeA.publicKey(), { type: "address" }), nativeToScVal(float - held, { type: "i128" })],
+        }),
+      ],
+    });
+    done.push(`Exchange A's float ${held > 0n ? "refilled" : "minted"}: ${whole(float)} ${DEMO_TOKEN.symbol}`);
+    console.log(`     ${explorer("tx", sent.hash)}`);
+  }
+  step(
+    7,
+    done.length > 0
+      ? `The demo token ${token}: ${done.join("; ")}`
+      : `The demo token ${token} is already deployed; Exchange A holds ${whole(held)} ${DEMO_TOKEN.symbol}`,
+  );
+  console.log(`     ${explorer("contract", token)}`);
 }
 
 // --- The env file ------------------------------------------------------------
@@ -398,6 +501,7 @@ async function ensurePasskeyWalletCode(env: EnvFile, payer: Keypair): Promise<vo
 interface EnvFile {
   get(name: string): string | undefined;
   set(name: string, value: string): void;
+  unset(name: string): void;
   save(): void;
 }
 
@@ -421,6 +525,8 @@ function loadEnv(): EnvFile {
     "DEMOEUR_ISSUER",
     "MANIFEST_REGISTRY_CONTRACT_ID",
     "MANIFEST_REGISTRY_WASM_HASH",
+    "MANIFEST_PASSKEY_WALLET_WASM_HASH",
+    "MANIFEST_DEMO_TOKEN_WASM_HASH",
   ]);
   const kept: string[] = [];
   for (const line of lines) {
@@ -434,6 +540,7 @@ function loadEnv(): EnvFile {
   return {
     get: (name) => values.get(name) || undefined,
     set: (name, value) => void values.set(name, value),
+    unset: (name) => void values.delete(name),
     save() {
       const written = [
         "# Written by npm run setup. Testnet keys: git ignores this file; never commit or share it.",

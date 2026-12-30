@@ -9,6 +9,7 @@ import {
   challengeMessage,
   challengeNonce,
   hexToBytes,
+  parseMuxedAddress,
   payloadHash,
   personalDetails,
   verifySep53Message,
@@ -16,7 +17,7 @@ import {
 } from "@manifest/sdk";
 import { formatAssetAmount, truncateMiddle } from "./format";
 import type { RecheckSubject } from "./timeline";
-import { exchangeName } from "./transfer";
+import { exchangeName, isTokenAsset } from "./transfer";
 import { isContractAddress } from "./withdrawal";
 
 export type CheckStatus = "pass" | "fail" | "unknown";
@@ -66,6 +67,8 @@ export interface StellarReader {
   transaction(hash: string): Promise<TransactionFacts | null>;
   /** Whether a contract is deployed at a C address, and the hash of the wasm it runs. */
   contractCode(address: string): Promise<{ exists: boolean; wasmHash: string | null }>;
+  /** The demo token's paid(id): whether the token paid this transfer from one exchange to another. */
+  tokenPaid(token: string, id: string): Promise<boolean>;
 }
 
 export interface RecheckConfig {
@@ -75,6 +78,8 @@ export interface RecheckConfig {
   demoeur: { code: string; issuer: string; contract: string };
   /** The hash of the code passkey wallets run. */
   passkeyWalletWasmHash: string;
+  /** The demo token, which pays between exchanges, and the hash of the code it should run. */
+  demoToken: { code: string; contract: string; wasmHash: string };
 }
 
 type Outcome = Omit<Check, "key" | "title">;
@@ -395,7 +400,38 @@ function transferChecks(t: TransferSubject, reader: StellarReader, config: Reche
   }
 
   const { paymentTx } = t;
-  if (paymentTx) {
+  if (paymentTx && isTokenAsset(t.record.transfer.asset)) {
+    const [code, token] = t.record.transfer.asset.split(":") as [string, string];
+    checks.push(
+      {
+        key: "payment",
+        title: "The token's payment carries the transfer ID",
+        run: () =>
+          tokenTransferOutcome(reader, paymentTx, {
+            id: t.id,
+            destination: t.destination,
+            token: { code, contract: token },
+            amount: t.record.transfer.amount,
+            sender: t.from,
+            after: decisionTx,
+          }),
+      },
+      {
+        key: "token_code",
+        title: "The token runs the demo token's code",
+        run: async () => {
+          const found = await reader.contractCode(token);
+          if (!found.exists) return fail(`Stellar has no contract at ${short(token)}.`);
+          const expected = config.demoToken.wasmHash;
+          return found.wasmHash === expected
+            ? pass(
+                `The contract at ${short(token)} runs code ${short(expected)}, the demo token built from this repo. It pays from one exchange to another only for a transfer the registry shows as accepted, and pays each transfer once.`,
+              )
+            : fail(`The contract at ${short(token)} runs code ${found.wasmHash ? short(found.wasmHash) : "that isn't wasm"}, not the demo token's ${short(expected)}.`);
+        },
+      },
+    );
+  } else if (paymentTx) {
     checks.push({
       key: "payment",
       title: "The payment carries the transfer ID",
@@ -411,6 +447,58 @@ function transferChecks(t: TransferSubject, reader: StellarReader, config: Reche
     });
   }
   return checks;
+}
+
+/**
+ * Checks a payment through the demo token: a call to transfer(from, to,
+ * amount) whose destination is the receiving exchange's account with the
+ * transfer ID as muxed ID, for the record's amount, from the sending
+ * exchange's account, landed after the acceptance; and the token's paid(id)
+ * is true, so the token itself found the transfer accepted in the registry.
+ */
+async function tokenTransferOutcome(
+  reader: StellarReader,
+  hash: string,
+  expected: {
+    id: string;
+    destination: string;
+    token: { code: string; contract: string };
+    amount: string;
+    sender: string;
+    after: string | null;
+  },
+): Promise<Outcome> {
+  const tx = await reader.transaction(hash);
+  if (!tx) return notFound(hash);
+  if (!tx.successful) return failedTx(hash);
+  const call = tx.operations.find(
+    (o): o is Extract<OperationFacts, { type: "invoke" }> =>
+      o.type === "invoke" && o.contract === expected.token.contract && o.fn === "transfer",
+  );
+  if (!call) return fail(`Transaction ${short(hash)} doesn't call transfer on the token ${short(expected.token.contract)}.`, hash);
+
+  const [from, to, amount] = call.args;
+  const problems: string[] = [];
+  const muxed = typeof to === "string" ? parseMuxedAddress(to) : null;
+  if (!muxed) {
+    problems.push(`it pays ${typeof to === "string" ? short(to) : "something else"}, which names no transfer`);
+  } else {
+    if (muxed.account !== expected.destination) problems.push(`it pays ${short(muxed.account)}, not ${short(expected.destination)}`);
+    if (muxed.id !== expected.id) problems.push(`its destination names transfer ${muxed.id}, not ${expected.id}`);
+  }
+  if (typeof amount !== "bigint" || amount !== toStroops(expected.amount)) {
+    problems.push(`it pays ${typeof amount === "bigint" ? stroopsText(amount) : "an unreadable amount"}, not ${expected.amount} ${expected.token.code}`);
+  }
+  const sender = typeof from === "string" ? await reader.vaspOf(from) : null;
+  if (sender !== expected.sender) problems.push(`it comes from ${typeof from === "string" ? short(from) : "an unknown address"}${linkedTo(sender)}, not from ${expected.sender}`);
+  const order = await landedAfter(reader, tx, expected.after, problems);
+  const paid = await reader.tokenPaid(expected.token.contract, expected.id);
+  if (!paid) problems.push(`the token's paid(${expected.id}) is false`);
+  if (problems.length > 0) return fail(`Transaction ${short(hash)}: ${problems.join("; ")}.`, hash);
+  return pass(
+    `It calls transfer on the token ${short(expected.token.contract)}: ${formatAssetAmount(expected.amount, expected.token.code)} to ${short(to as string)}, that is ${short(expected.destination)} with muxed ID ${expected.id}, the transfer ID. It comes from ${short(from as string)}${linkedTo(sender)}. The token's paid(${expected.id}) is true: it asked the registry before it moved the money, and found the transfer accepted.${order}`,
+    hash,
+  );
 }
 
 // --- Shared ---------------------------------------------------------------------
@@ -446,20 +534,27 @@ async function paymentOutcome(
   const sender = await reader.vaspOf(from);
   if (sender !== expected.sender) problems.push(`it comes from ${short(from)}${linkedTo(sender)}, not from ${expected.sender}`);
 
-  let order = "";
-  if (expected.after) {
-    const before = await reader.transaction(expected.after);
-    if (before && tx.ledger <= before.ledger) {
-      problems.push(`it landed in ledger ${tx.ledger}, before the acceptance in ledger ${before.ledger}`);
-    } else if (before) {
-      order = ` It landed in ledger ${tx.ledger.toLocaleString("en")}, after the acceptance in ledger ${before.ledger.toLocaleString("en")}.`;
-    }
-  }
+  const order = await landedAfter(reader, tx, expected.after, problems);
   if (problems.length > 0) return fail(`Transaction ${short(hash)}: ${problems.join("; ")}.`, hash);
   return pass(
     `It pays ${formatAssetAmount(op!.amount, assetCode(asset!))} to ${short(expected.destination)}, with memo ID ${expected.id}, the transfer ID. It comes from ${short(from)}${linkedTo(sender)}.${order}`,
     hash,
   );
+}
+
+/**
+ * Whether `tx` landed after the transaction `after` (the acceptance). Adds a
+ * problem when it landed first; returns a sentence saying so when it landed after.
+ */
+async function landedAfter(reader: StellarReader, tx: TransactionFacts, after: string | null, problems: string[]): Promise<string> {
+  if (!after) return "";
+  const before = await reader.transaction(after);
+  if (!before) return "";
+  if (tx.ledger <= before.ledger) {
+    problems.push(`it landed in ledger ${tx.ledger}, before the acceptance in ledger ${before.ledger}`);
+    return "";
+  }
+  return ` It landed in ledger ${tx.ledger.toLocaleString("en")}, after the acceptance in ledger ${before.ledger.toLocaleString("en")}.`;
 }
 
 /** The transaction's call to `fn` on the registry, if it makes one. */

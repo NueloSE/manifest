@@ -5,7 +5,7 @@
 
 import { personName, recordParties, type OwnershipChallenge, type TravelRuleRecord } from "@manifest/sdk";
 import { formatAssetAmount, formatEuros, formatWholeEuros } from "./format";
-import { exchangeName, type InboxEntry, type VaspTransfer } from "./transfer";
+import { exchangeName, isTokenAsset, type InboxEntry, type VaspTransfer } from "./transfer";
 import { PROOF_THRESHOLD_EUR, isContractAddress, type Payout, type Proof, type Withdrawal } from "./withdrawal";
 
 /** What a timeline is about: a withdrawal (story 1), or a transfer between exchanges with what the receiver kept (story 2). */
@@ -250,8 +250,11 @@ function transferSteps(t: VaspTransfer, inbox: InboxEntry | null): TimelineStep[
 
   const payout = formatAssetAmount(t.payout.amount, t.payout.asset);
   if (t.payment) {
+    const byToken = isTokenAsset(t.record.transfer.asset);
     const notice = inbox?.payment
-      ? [`${to} checked the payment on Stellar: its memo, its amount, and that it came from Exchange A's account.`]
+      ? [
+          `${to} checked the payment on Stellar: ${byToken ? "the transfer ID in its destination" : "its memo"}, its amount, and that it came from Exchange A's account.`,
+        ]
       : t.paymentNotice && !t.paymentNotice.delivered
         ? [`${to} hasn't heard about the payment yet. Exchange A can tell it again from its console.`]
         : [];
@@ -262,7 +265,13 @@ function transferSteps(t: VaspTransfer, inbox: InboxEntry | null): TimelineStep[
       actor: "Exchange A",
       at: t.payment.at,
       tx: { hash: t.payment.txHash, ledger: t.payment.ledger, label: "Payment" },
-      details: [`${payout}, with the transfer ID as its memo ID, after Stellar showed the transfer as accepted.`, ...notice],
+      details: byToken
+        ? [
+            `${payout}, through the demo token. Before it moved the money, the token asked the registry on-chain and found the transfer accepted; it pays each transfer once.`,
+            `The payment names the transfer in its destination: ${to}'s account with the transfer ID as muxed ID, since a contract call can't carry a memo.`,
+            ...notice,
+          ]
+        : [`${payout}, with the transfer ID as its memo ID, after Stellar showed the transfer as accepted.`, ...notice],
     });
   } else {
     steps.push({

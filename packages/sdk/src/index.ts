@@ -10,6 +10,8 @@ export * from "./demo-data.ts";
 export * from "./seal.ts";
 export * from "./discovery.ts";
 export * from "./passkey.ts";
+export * from "./contract-address.ts";
+export * from "./demo-token.ts";
 export * from "./deployments.ts";
 
 // The registry contract's typed client, generated from its wasm.

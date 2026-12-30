@@ -68,7 +68,11 @@ export interface Ivms101 {
 // --- The record --------------------------------------------------------------
 
 export interface TransferDetails {
-  /** The transfer ID: a u64 in decimal. It is the registry key and the payment's memo ID. */
+  /**
+   * The transfer ID: a u64 in decimal. It is the registry key, and the
+   * payment carries it: as its memo ID, or for a token payment, as the muxed
+   * ID of its destination.
+   */
   transferId: string;
   /** The sending exchange's registry ID. */
   originatingVasp: string;
@@ -76,7 +80,7 @@ export interface TransferDetails {
   beneficiaryVasp: string;
   /** In the asset's units, as a decimal such as "2000.00". */
   amount: string;
-  /** "XLM", or "CODE:ISSUER" for an issued asset. */
+  /** "XLM", "CODE:ISSUER" for an issued asset, or "CODE:CONTRACT" for a token contract (C...). */
   asset: string;
   /** The Stellar account the payment goes to. */
   destination: string;

@@ -20,4 +20,13 @@ export const testnet = {
   passkeyWallet: {
     wasmHash: "10f30760875b706d801a28d00e1925740c43a0f1be5ded034900b317f371b6f6",
   },
+  /**
+   * The demo token's code (TREUR), which each setup deploys its token from:
+   * the wasm CI built from commit 09d30f2 (run 52658228269), which GitHub
+   * attested. Like the registry, it builds on macOS to the same functions
+   * in another order, so a local build has another hash.
+   */
+  demoToken: {
+    wasmHash: "0d68eacddd09d279bd55bc7abb74d2ea41a0d1272049c3561f27878cf32b8150",
+  },
 } as const;

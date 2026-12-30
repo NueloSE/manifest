@@ -22,6 +22,11 @@ export function publicConfig(): PublicConfig {
         contract: config.demoeur.contractId(config.networkPassphrase),
       },
       passkeyWalletWasmHash: config.passkeyWalletWasmHash,
+      demoToken: {
+        code: config.demoToken.code,
+        contract: config.demoToken.contractId,
+        wasmHash: config.demoToken.wasmHash,
+      },
       proofThresholdEur: PROOF_THRESHOLD_EUR,
     };
   } catch (error) {

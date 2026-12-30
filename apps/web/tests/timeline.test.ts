@@ -10,6 +10,7 @@ import {
   challengeNonce,
   fakeTransferRecord,
   hexToBytes,
+  muxedAddress,
   payloadHash,
   signSep53Message,
   type Envelope,
@@ -29,10 +30,13 @@ const DEMOEUR = `DEMOEUR:${issuer}`;
 const DEMOEUR_CONTRACT = new Asset("DEMOEUR", issuer).contractId(Networks.TESTNET);
 const WALLET_CODE = "ab".repeat(32);
 const PASSKEY_WALLET = StrKey.encodeContract(crypto.getRandomValues(new Uint8Array(32)));
+const TOKEN = StrKey.encodeContract(crypto.getRandomValues(new Uint8Array(32)));
+const TOKEN_CODE = "ef".repeat(32);
 const config = {
   registryId,
   demoeur: { code: "DEMOEUR", issuer, contract: DEMOEUR_CONTRACT },
   passkeyWalletWasmHash: WALLET_CODE,
+  demoToken: { code: "TREUR", contract: TOKEN, wasmHash: TOKEN_CODE },
 };
 
 const TRANSFER_ID = "10245785653110628094";
@@ -310,7 +314,12 @@ function reader(overrides: Partial<StellarReader> = {}, txs: Record<string, Tran
     hasProof: async () => true,
     transaction: async (txHash) => txs[txHash] ?? null,
     contractCode: async (address) =>
-      address === PASSKEY_WALLET ? { exists: true, wasmHash: WALLET_CODE } : { exists: false, wasmHash: null },
+      address === PASSKEY_WALLET
+        ? { exists: true, wasmHash: WALLET_CODE }
+        : address === TOKEN
+          ? { exists: true, wasmHash: TOKEN_CODE }
+          : { exists: false, wasmHash: null },
+    tokenPaid: async () => true,
     ...overrides,
   };
 }
@@ -548,6 +557,117 @@ describe("a withdrawal to a passkey wallet", () => {
       },
     };
     expect((await runChecks(subject, reader({}, otherToken), config)).find((c) => c.key === "payment")!.status).toBe("fail");
+  });
+});
+
+describe("a transfer paid through the demo token", () => {
+  const TREUR = `TREUR:${TOKEN}`;
+  const tokenRecord = fakeTransferRecord({
+    transfer: { ...record.transfer, asset: TREUR },
+    sourceAccount: exchangeA,
+  });
+  const tokenHash = bytesToHex(payloadHash(tokenRecord, hexToBytes(salt)!));
+  const destination = muxedAddress(exchangeB, TRANSFER_ID);
+  const payWith = (args: unknown[], contract = TOKEN): Record<string, TransactionFacts> => ({
+    ...transactions,
+    [COMMIT_TX]: {
+      ...transactions[COMMIT_TX]!,
+      operations: [
+        { type: "invoke", contract: registryId, fn: "commit", args: [BigInt(TRANSFER_ID), "exchange_a", "exchange_b", hexToBytes(tokenHash)] },
+      ],
+    },
+    [PAY_TX]: { ...transactions[PAY_TX]!, memoId: null, operations: [{ type: "invoke", contract, fn: "transfer", args }] },
+  });
+  const txs = payWith([exchangeA, destination, 20_000_000_000n]);
+  const tokenReader = (overrides: Partial<StellarReader> = {}, given = txs) =>
+    reader(
+      { getTransfer: async () => ({ status: "Accepted", payloadHash: tokenHash, from: "exchange_a", to: "exchange_b" }), ...overrides },
+      given,
+    );
+  const subject: RecheckSubject = { ...paidTransfer, record: tokenRecord };
+  const outcome = async (given: Record<string, TransactionFacts>, overrides: Partial<StellarReader> = {}) =>
+    (await runChecks(subject, tokenReader(overrides, given), config)).find((c) => c.key === "payment")!;
+
+  it("tells how the token checked the registry, and where the transfer ID went", () => {
+    const paid = vaspTransfer({
+      ...committed,
+      record: tokenRecord,
+      payout: { asset: "TREUR", amount: "2000.0000000" },
+      status: "paid",
+      decision: { accepted: true, txHash: DECIDE_TX, ledger: 101, at: "2026-12-29T10:32:55.000Z" },
+      payment: { txHash: PAY_TX, ledger: 102, at: "2026-12-29T10:33:00.000Z" },
+    });
+    const inbox = inboxEntry({
+      record: tokenRecord,
+      payment: { txHash: PAY_TX, ledger: 102, at: "2026-12-29T10:33:00.000Z", amount: "2000.0000000", asset: TREUR },
+    });
+    const details = timelineSteps({ kind: "vasp", transfer: paid, inbox }).at(-1)!.details.join(" ");
+    expect(details).toMatch(/2,000 TREUR, through the demo token/);
+    expect(details).toMatch(/asked the registry on-chain/);
+    expect(details).toMatch(/transfer ID as muxed ID/);
+    expect(details).toMatch(/the transfer ID in its destination/);
+    expect(details).not.toMatch(/memo ID/);
+  });
+
+  it("checks the token's call, its paid flag, and the code it runs", async () => {
+    const checks = await runChecks(subject, tokenReader(), config);
+    expect(statuses(checks)).toEqual({
+      destination: "pass",
+      home_domain: "pass",
+      hash: "pass",
+      commit_tx: "pass",
+      decision: "pass",
+      decision_tx: "pass",
+      payment: "pass",
+      token_code: "pass",
+    });
+    const payment = checks.find((c) => c.key === "payment")!.detail;
+    expect(payment).toMatch(new RegExp(`muxed ID ${TRANSFER_ID}, the transfer ID`));
+    expect(payment).toMatch(/paid\(\d+\) is true/);
+    expect(payment).toMatch(/after the acceptance in ledger 101/);
+  });
+
+  it("fails a payment that names another transfer, or none", async () => {
+    expect(await outcome(payWith([exchangeA, muxedAddress(exchangeB, "1"), 20_000_000_000n]))).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/names transfer 1, not/),
+    });
+    expect(await outcome(payWith([exchangeA, exchangeB, 20_000_000_000n]))).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/names no transfer/),
+    });
+    expect(await outcome(payWith([exchangeA, muxedAddress(exchangeA, TRANSFER_ID), 20_000_000_000n]))).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/not G/),
+    });
+  });
+
+  it("fails another amount, another sender, another token, or an early payment", async () => {
+    expect((await outcome(payWith([exchangeA, destination, 1n]))).detail).toMatch(/not 2000\.00 TREUR/);
+    expect((await outcome(payWith([Keypair.random().publicKey(), destination, 20_000_000_000n]))).detail).toMatch(/not from exchange_a/);
+    expect((await outcome(payWith([exchangeA, destination, 20_000_000_000n], DEMOEUR_CONTRACT))).detail).toMatch(
+      /doesn't call transfer on the token/,
+    );
+    const early = payWith([exchangeA, destination, 20_000_000_000n]);
+    early[PAY_TX]!.ledger = 99;
+    expect((await outcome(early)).detail).toMatch(/before the acceptance/);
+  });
+
+  it("fails when the token hasn't marked the transfer paid", async () => {
+    expect(await outcome(txs, { tokenPaid: async () => false })).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/paid\(\d+\) is false/),
+    });
+  });
+
+  it("fails a token that runs other code, or isn't there", async () => {
+    const other = tokenReader({ contractCode: async () => ({ exists: true, wasmHash: "cd".repeat(32) }) });
+    expect((await runChecks(subject, other, config)).find((c) => c.key === "token_code")).toMatchObject({
+      status: "fail",
+      detail: expect.stringMatching(/not the demo token's/),
+    });
+    const gone = tokenReader({ contractCode: async () => ({ exists: false, wasmHash: null }) });
+    expect((await runChecks(subject, gone, config)).find((c) => c.key === "token_code")!.status).toBe("fail");
   });
 });
 

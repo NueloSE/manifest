@@ -17,10 +17,13 @@
 // Story 2, a transfer between exchanges:
 //   Accepted:    Ana sends €2,000 to Lucas at Exchange B. The record goes
 //                sealed to Exchange B, its salted hash is committed, Exchange
-//                B accepts on-chain, and Exchange A pays with the transfer ID
-//                as memo ID.
+//                B accepts on-chain, and Exchange A pays through the demo
+//                token (TREUR), with the transfer ID as the muxed ID of the
+//                destination. The token checks the registry itself: it
+//                refuses the payment before the decision, a second time,
+//                and without a transfer ID.
 //   Rejected:    Javier sends €750 to Mariana; Exchange B rejects it, and
-//                Exchange A won't pay.
+//                neither Exchange A nor the token will pay.
 //
 // Usage: npm run e2e [-- http://localhost:3000]
 
@@ -38,14 +41,18 @@ import {
   scValToNative,
 } from "@stellar/stellar-sdk";
 import {
+  DEMO_TOKEN_ERRORS,
   RegistryClient,
   bytesToBase64,
   bytesToHex,
   createSoftwarePasskey,
+  demoTokenPaid,
+  demoTokenTransfer,
   getTransfer,
   hasOnchainProof,
   hexToBytes,
   isCleared,
+  parseMuxedAddress,
   passkeyChallenge,
   payloadHash,
   personalDetails,
@@ -73,6 +80,7 @@ interface Config {
   demoWallet: { address: string } | null;
   demoeur: { code: string; issuer: string; contract: string };
   passkeyWalletWasmHash: string;
+  demoToken: { code: string; contract: string; wasmHash: string };
 }
 /** What a wallet sends to prove control: a signature, or a passkey's answer (each field base64). */
 type Signed =
@@ -210,6 +218,32 @@ async function tokenBalance(token: string, holder: string, source: string, netwo
   return scValToNative(simulated.result.retval) as bigint;
 }
 
+/**
+ * What the demo token says to a payment from Exchange A to Exchange B: the
+ * number of the error it refuses with, or null when it would pay. Simulated
+ * only, so nothing is sent.
+ */
+async function tokenRefusal(config: Config, transferId: string | undefined, amount: bigint): Promise<number | null> {
+  const account = await whileBusy(() => server.getAccount(config.exchange.account));
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: config.networkPassphrase })
+    .addOperation(
+      demoTokenTransfer({
+        token: config.demoToken.contract,
+        from: config.exchange.account,
+        to: config.exchangeB.account,
+        transferId,
+        amount,
+      }),
+    )
+    .setTimeout(30)
+    .build();
+  const simulated = await whileBusy(() => server.simulateTransaction(tx));
+  if (!rpc.Api.isSimulationError(simulated)) return null;
+  const code = /Error\(Contract, #(\d+)\)/.exec(simulated.error)?.[1];
+  if (!code) throw new Error(`Simulating the token payment failed for another reason: ${simulated.error}`);
+  return Number(code);
+}
+
 /** An amount such as "1500.0000000" in stroops. */
 function stroops(amount: string): bigint {
   const [whole, fraction = ""] = amount.split(".");
@@ -324,6 +358,15 @@ async function story2(
     stored.includes(Buffer.from(text, "utf8")),
   );
   check(leaked.length === 0, "the commit transaction carries no names, ID numbers, addresses or amount");
+  const amount = stroops(created.payout.amount);
+  check(
+    created.payout.asset === config.demoToken.code && created.record.transfer.asset === `${config.demoToken.code}:${config.demoToken.contract}`,
+    `the record and the payout are in ${config.demoToken.code}, the demo token`,
+  );
+  check(
+    (await tokenRefusal(config, created.id, amount)) === DEMO_TOKEN_ERRORS.NotCleared,
+    "the demo token refuses to pay before the decision (NotCleared), if Exchange A tried",
+  );
 
   const inbox = await api<InboxEntry[]>(`/api/vasps/${b.id}/inbox`);
   const entry = inbox.find((e) => e.transferId === created.id);
@@ -354,18 +397,40 @@ async function story2(
   if (!transfer.accept) {
     const refused = await apiRefusal(`/api/transfers/${created.id}/pay`, {});
     check(refused.status === 409, `${a.id} refuses to pay a rejected transfer`);
+    check(
+      (await tokenRefusal(config, created.id, amount)) === DEMO_TOKEN_ERRORS.NotCleared,
+      "the demo token refuses to pay a rejected transfer too (NotCleared)",
+    );
     return result;
   }
 
+  const holds = () => tokenBalance(config.demoToken.contract, b.account, a.account, config.networkPassphrase);
+  const before = await holds();
   const paid = await api<VaspTransfer>(`/api/transfers/${created.id}/pay`, {});
   const payment = await paymentOnChain(paid.payment!.txHash, config.networkPassphrase);
-  check(payment.memoId === created.id, "the payment's memo ID is the transfer ID");
+  const call = payment.call;
   check(
-    payment.source === a.account &&
-      payment.payment?.to === b.account &&
-      payment.payment.asset === paid.payout.asset &&
-      payment.payment.amount === paid.payout.amount,
-    `paid ${paid.payout.amount} ${paid.payout.asset} from ${a.id}'s account to ${b.id}'s`,
+    payment.source === a.account && call?.contract === config.demoToken.contract && call.fn === "transfer",
+    `${a.id} paid by calling transfer on the demo token`,
+  );
+  const [from, to, moved] = call.args;
+  const muxed = typeof to === "string" ? parseMuxedAddress(to) : null;
+  check(
+    from === a.account && muxed?.account === b.account && muxed.id === created.id && moved === amount,
+    `it moves ${paid.payout.amount} ${paid.payout.asset} from ${a.id}'s account to ${b.id}'s, whose muxed ID is the transfer ID`,
+  );
+  check(
+    await demoTokenPaid(server, config.networkPassphrase, config.demoToken.contract, created.id),
+    "the token's paid(transfer ID) is true",
+  );
+  check((await holds()) >= before + amount, `${b.id}'s ${paid.payout.asset} balance went up by at least ${paid.payout.amount}`);
+  check(
+    (await tokenRefusal(config, created.id, amount)) === DEMO_TOKEN_ERRORS.AlreadyPaid,
+    "the demo token refuses to pay the same transfer twice (AlreadyPaid)",
+  );
+  check(
+    (await tokenRefusal(config, undefined, amount)) === DEMO_TOKEN_ERRORS.NoTransferId,
+    "the demo token refuses a payment between exchanges that names no transfer (NoTransferId)",
   );
   check(paid.paymentNotice?.delivered === true, `${a.id} told ${b.id} which transaction paid`);
   const credited = (await api<InboxEntry[]>(`/api/vasps/${b.id}/inbox`)).find((e) => e.transferId === created.id);
@@ -433,6 +498,9 @@ async function main() {
   const passkeyWallet = await story1("Passkey wallet", config, registry, made.address, "onchain", (issued) =>
     passkeySigned(passkey, issued),
   );
+
+  console.log(`\nThe demo token: ${config.demoToken.contract}`);
+  check((await contractCode(config.demoToken.contract)) === config.demoToken.wasmHash, "the token runs the demo token's code");
 
   const accepted = await story2("Accepted", config, registry, {
     originator: "ana",

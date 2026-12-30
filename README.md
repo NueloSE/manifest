@@ -9,7 +9,7 @@ Built for Stellar Hacks: Full Orbit. Everything runs on Stellar testnet, with de
 ## Try it in 2 minutes
 
 1. Open the [guided demo](https://manifest-seven-zeta.vercel.app/demo) and press **Run the guided demo**. You need no wallet: demo accounts sign. Ten steps run both stories on testnet, five of them transactions, in about a minute, and each step links its transaction on Stellar Expert.
-2. At the end, open either timeline and press **Re-check against Stellar**. Your browser asks Stellar's public RPC and Horizon directly, not this app, and checks each step: the proof, the record's hash, the decision, and the payment's memo, amount and order.
+2. At the end, open either timeline and press **Re-check against Stellar**. Your browser asks Stellar's public RPC and Horizon directly, not this app, and checks each step: the proof, the record's hash, the decision, and the payment: the transfer ID it carries, its amount and its order.
 3. Open the [registry page](https://manifest-seven-zeta.vercel.app/registry). It reads the contract live: both exchanges, their accounts, and whether the code the contract runs is the build CI attested. Paste any address to see which exchange holds it.
 4. To prove a wallet of your own, open [Ana's page](https://manifest-seven-zeta.vercel.app/ana) and choose your wallet (Freighter, xBull, Albedo or another that Stellar Wallets Kit supports, on testnet). Or choose **A passkey wallet**: your device makes a passkey with Touch ID, Face ID, Windows Hello or your phone, and that passkey alone controls a new smart wallet on testnet.
 
@@ -49,7 +49,8 @@ The chain holds proofs and hashes; personal data moves only between exchanges
       |                         |========================>|                         |
       |                         |                         | 9. hash matches: accept |
       |                         |                         |<========================|
-      |                         | 10. payment, memo = ID  |                         |
+      |                         | 10. demo token pays,    |                         |
+      |                         |     if is_cleared       |                         |
       |                         |-------------------------------------------------->|
       |                         |                         |                         |
 ===>  registry call, recorded on Stellar (only proofs, salted hashes and decisions)
@@ -80,7 +81,7 @@ Ana sends €2,000 to her brother Lucas, a customer of Exchange B in Brazil. Bef
 3. **Sealed delivery.** Exchange A seals the record and salt with NaCl box (X25519 and XSalsa20-Poly1305) for Exchange B's key, and posts the envelope to Exchange B's endpoint. Exchange B opens it only if the sender's key is the one in Exchange A's own `stellar.toml`, recomputes the hash and answers with it.
 4. **Commit.** Exchange A calls `commit(transfer_id, exchange_a, exchange_b, payload_hash)`. Only the hash goes on-chain.
 5. **Decision.** Exchange B checks the record against `get_transfer` (the same hash, between the same exchanges), against Brazil's rules (such as a CPF for a beneficiary who lives in Brazil), and that the beneficiary is its customer. Then it calls `decide(transfer_id, accept)`.
-6. **Payment.** Exchange A reads the decision from Stellar (`is_cleared`), not from Exchange B, and pays with the transfer ID as memo ID. Exchange B checks the payment on Stellar: the memo, the amount and asset, and that it comes from an account the registry links to Exchange A.
+6. **Payment.** Exchange A reads the decision from Stellar (`is_cleared`), not from Exchange B, and pays in TREUR through the [demo token](#demo-token-contract). The token asks the registry again, on-chain: it pays one exchange from another only for a transfer that `get_transfer` shows as accepted between those two exchanges, and only once. A contract call can't carry a memo, so the payment names the transfer in its destination: Exchange B's account with the transfer ID as muxed ID (an M address). Exchange B checks the payment on Stellar: the transfer ID, the amount and asset, and that it comes from an account the registry links to Exchange A.
 
 The people are made up and their ID numbers start with TEST; Exchange B refuses a record with any other ID. Both exchanges run in this one app, each with its own keys and its own `stellar.toml` under its path, such as `/exchange-b/.well-known/stellar.toml`. Their home domains in the registry are those paths, a demo shortcut: a real exchange publishes `stellar.toml` at the root of its own domain.
 
@@ -89,7 +90,7 @@ The people are made up and their ID numbers start with TEST; Exchange B refuses 
 `/transfers/<id>` shows each step of a transfer: who took it, when, and its transaction. **Re-check against Stellar** then runs in the browser, against public RPC and Horizon. It reads each transaction itself, checks that it succeeded and that its hash matches, and decodes what it did:
 
 - Story 1: the wallet is self-hosted (`vasp_of` names no exchange), the nonce recomputed from the challenge has a proof (`has_proof`), and the proof transaction called `prove_control` with that wallet and nonce. For a signed message, it checks the SEP-53 signature. For a passkey wallet, it checks that the wallet runs the passkey wallet's code, and that the payment called `transfer` on DEMOEUR's token contract, for the right amount, from Exchange A to the wallet.
-- Story 2: the destination belongs to the receiving exchange, whose home domain is in the registry; the salted hash recomputed from the record matches `get_transfer`; the commit transaction holds exactly the transfer ID, both exchange IDs and the hash, and none of the record's personal details; the decision came from an account linked to the receiving exchange; and the payment carries the transfer ID as memo, pays the right amount to that exchange from an account linked to the sender, and landed after the decision.
+- Story 2: the destination belongs to the receiving exchange, whose home domain is in the registry; the salted hash recomputed from the record matches `get_transfer`; the commit transaction holds exactly the transfer ID, both exchange IDs and the hash, and none of the record's personal details; the decision came from an account linked to the receiving exchange; and the payment called `transfer` on the demo token with the transfer ID as muxed ID, paid the right amount to that exchange from an account linked to the sender, and landed after the decision. It also asks the token's `paid(transfer_id)`, and checks that the token runs the demo token's code.
 
 ## Verify it yourself
 
@@ -102,9 +103,9 @@ Each claim, and how to check it without trusting this site or this README:
 | No personal data goes on-chain | `commit` takes only a transfer ID, two exchange IDs and a 32-byte hash ([`contracts/registry/src/lib.rs`](contracts/registry/src/lib.rs)). Open any commit transaction on Stellar Expert to see its arguments. The timeline's re-check, and `npm run e2e`, search the commit transaction's bytes for every name, ID number, address and date in the record. |
 | The hash on Stellar commits to the record that was sent | The timeline shows the record and its salt; the re-check recomputes SHA-256(salt and canonical JSON) and compares it with `get_transfer`. Tests: `lets B reject a record whose hash doesn't match Stellar, and A then won't pay` in [`apps/web/tests/transfer-routes.test.ts`](apps/web/tests/transfer-routes.test.ts). |
 | Only the receiving exchange can accept, and only once | Contract tests `decide_needs_the_receiving_exchange` and `decide_happens_once` in [`contracts/registry/src/test/transfers.rs`](contracts/registry/src/test/transfers.rs). The re-check checks that the decision's source account is linked to the receiving exchange. |
-| Exchange A pays only after Exchange B accepts | The re-check compares ledgers: the payment landed after the decision. A rejected transfer has no payment (the rejected row below). Test: `refuses to decide before the hash is on Stellar, and to pay before B accepts`. |
-| Each payment is tied to its record | The payment's memo ID equals the transfer ID, on Stellar Expert and in the re-check. A payment to a passkey wallet is a token contract call, which can't carry a memo: the re-check matches its recipient, amount and sender instead. |
-| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build, and a passkey withdrawal's re-check does the same for the wallet. To check it yourself, see [On testnet](#on-testnet) and [the passkey wallet's code](#passkey-wallet-contract). |
+| Exchange A pays only after Exchange B accepts | The demo token enforces it on-chain: it won't pay one exchange from another for a transfer the registry doesn't show as accepted. `npm run e2e` simulates that payment before the decision and after a rejection, and the token refuses both (`NotCleared`). The re-check compares ledgers: the payment landed after the decision. Contract tests `refuses_a_transfer_the_registry_doesnt_show_as_accepted` and `refuses_a_transfer_between_other_exchanges` in [`contracts/demo-token/src/test.rs`](contracts/demo-token/src/test.rs). |
+| Each payment is tied to its record | A payment between exchanges names the transfer ID as the muxed ID of its destination, and the token pays each transfer ID once: `npm run e2e` tries a second payment (`AlreadyPaid`) and one that names no transfer (`NoTransferId`), and the token refuses both. A withdrawal's payment carries the transfer ID as memo ID; one to a passkey wallet is a token contract call, which can't carry a memo, so the re-check matches its recipient, amount and sender instead. Contract test: `pays_an_accepted_transfer_once`. |
+| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build. The re-check does the same for a passkey wallet, and for the demo token that paid a transfer. To check it yourself, see [On testnet](#on-testnet), [the passkey wallet's code](#passkey-wallet-contract) and [the demo token's](#demo-token-contract). |
 
 ## Run it locally
 
@@ -121,7 +122,7 @@ stellar contract build   # builds both contracts' wasm into target/wasm32v1-none
 npm run generate -w @manifest/sdk   # regenerates the registry's TypeScript client from its wasm
 ```
 
-`npm run setup` makes five testnet accounts and funds them with Friendbot: the registry admin, Exchange A, Exchange B, the DEMOEUR issuer and Ana. It deploys a registry from the code already on testnet, registers both exchanges, issues DEMOEUR, a demo euro, and deploys DEMOEUR's token contract, through which passkey wallets are paid. Passkey wallets deploy from the code already on testnet too. It prints public addresses and transaction links, never a secret key; the keys go to `apps/web/.env.local`, which git ignores ([.env.example](.env.example) lists them). Run it again to finish an interrupted setup or to refill Exchange A's DEMOEUR, or `npm run setup -- --fresh` to start over with new accounts and a new registry. If a testnet reset has removed the contract code, run `stellar contract build` first, and setup uploads it.
+`npm run setup` makes five testnet accounts and funds them with Friendbot: the registry admin, Exchange A, Exchange B, the DEMOEUR issuer and Ana. It deploys a registry from the code already on testnet, registers both exchanges, issues DEMOEUR, a demo euro, and deploys DEMOEUR's token contract, through which passkey wallets are paid. Passkey wallets deploy from the code already on testnet too. Last, it deploys this registry's demo token, which pays between exchanges, and mints 100,000,000 TREUR for Exchange A. It prints public addresses and transaction links, never a secret key; the keys go to `apps/web/.env.local`, which git ignores ([.env.example](.env.example) lists them). Run it again to finish an interrupted setup or to refill Exchange A's DEMOEUR and TREUR, or `npm run setup -- --fresh` to start over with new accounts and a new registry. If a testnet reset has removed the contract code, run `stellar contract build` first, and setup uploads it.
 
 To host a copy, as the live site does on Vercel, give setup the host's home domains and its own settings file:
 
@@ -200,6 +201,27 @@ shasum -a 256 passkey-wallet.wasm                                   # the hash a
 gh attestation verify passkey-wallet.wasm --repo NueloSE/manifest   # GitHub's signed record of the CI run that built it
 ```
 
+## Demo token contract
+
+Exchange A pays Exchange B in TREUR, a demo euro whose contract, in [`contracts/demo-token`](contracts/demo-token/src/lib.rs), enforces the Travel Rule itself. It's a SEP-41 token, built with soroban-token-sdk, that reads the registry on each transfer:
+
+- Between accounts the registry links to two different exchanges, `transfer` needs a transfer ID: the destination is a muxed address, the receiving exchange's account with the transfer ID as muxed ID. Without one, it refuses (`NoTransferId`).
+- It pays only if `get_transfer` shows that transfer accepted, between those two exchanges in that direction (`NotCleared`, `WrongExchanges`).
+- It pays each transfer ID once, and `paid(transfer_id)` tells anyone whether it has (`AlreadyPaid`).
+- A payment to or from an account no exchange has linked, or between one exchange's own accounts, goes through as with any token. `transfer_from` can't pay between exchanges, since it names no transfer.
+
+| Function | Who must authorize | What it does |
+|---|---|---|
+| `__constructor(admin, registry, decimal, name, symbol)` | | Sets the admin, the registry it reads and the token's metadata when it's deployed |
+| `mint(to, amount)` | The admin | Issues TREUR |
+| `transfer(from, to, amount)` | `from` | Moves TREUR, after the check above; `to` may be a muxed address |
+| `paid(transfer_id)` | Anyone | Whether the token paid that transfer from one exchange to another |
+| `approve`, `transfer_from`, `burn`, `burn_from`, `balance`, `allowance`, `decimals`, `name`, `symbol` | As in SEP-41 | The rest of the standard token interface |
+
+Its events are SEP-41's: a payment that names a transfer publishes `transfer` with the muxed ID, which Exchange A searches to find a payment whose answer it lost. Setup deploys one token per registry from the DEMOEUR issuer's account, with a salt derived from the registry's address, so the app finds its token from those two and needs no setting for it.
+
+**Why a demo token, and not USDC?** A token's rules belong to its issuer: no contract can make USDC or EURC ask the registry before it pays. Paid in them, the rule holds only as well as the sending exchange's software, as with DEMOEUR here: Exchange A asks the registry first, and the re-check proves the order afterwards. TREUR is the one check an issuer would add to `transfer` so that the network enforces it. Two existing designs come close: a [SEP-8](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0008.md) regulated asset puts the check on the issuer's approval server, not on-chain; and the compliance hooks of [OpenZeppelin's ERC-3643 token for Stellar](https://github.com/OpenZeppelin/stellar-contracts/tree/main/packages/tokens/src/rwa) see the two wallets and the amount but no transfer ID, so they can't tie a payment to one accepted transfer. Testnet also has no euro to mint for demo amounts: Circle's faucet gives 20 USDC every 2 hours.
+
 ## Transactions from the last end-to-end run
 
 `npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 29 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
@@ -225,39 +247,41 @@ The run recomputes each committed hash from the record and its salt, and checks 
 
 | Part | Tests | What they cover |
 |---|---|---|
-| Contracts | 43, `cargo test` | Registry (30): who may call what, state changes, events, TTLs, and a smart account proving control through its own `__check_auth`. Passkey wallet (13): WebAuthn signatures, other passkeys and payloads, missing user presence, high-S signatures, and proofs in the registry |
-| Library | 158, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, passkey keys and signatures, retrying sends after sequence clashes, asking a busy RPC again without ever sending twice, records and their EU and Brazil rules, sealing, discovery |
-| App | 125, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, passkey wallets, a plain 503 while testnet's RPC is busy, Exchange B's inbox refusing bad envelopes, timelines and the re-check's verdicts, the registry page's reads |
-| End to end | `npm run e2e` | Both stories on testnet, with three kinds of wallet in story 1, each step checked on Stellar |
+| Contracts | 59, `cargo test` | Registry (30): who may call what, state changes, events, TTLs, and a smart account proving control through its own `__check_auth`. Passkey wallet (13): WebAuthn signatures, other passkeys and payloads, missing user presence, high-S signatures, and proofs in the registry. Demo token (16), against a real registry: payments between exchanges refused without a transfer ID, before acceptance, after a rejection, between other exchanges and a second time; customers and an exchange's own accounts paid as usual; allowances, burns and overdrafts |
+| Library | 170, `npm test -w @manifest/sdk` | Challenges and nonces, SEP-53 and authorization-entry proofs, passkey keys and signatures, the demo token's address, muxed destinations and reads, retrying sends after sequence clashes, asking a busy RPC again without ever sending twice, records and their EU and Brazil rules, sealing, discovery |
+| App | 143, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, the token's refusals and a payment whose answer was lost, passkey wallets, one send at a time per account, a plain 503 while testnet's RPC is busy, Exchange B's inbox refusing bad envelopes and payments, timelines and the re-check's verdicts, the registry page's reads |
+| End to end | `npm run e2e` | Both stories on testnet, with three kinds of wallet in story 1 and the token's refusals in story 2, each step checked on Stellar |
 
-CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds both contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
+CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds the three contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
 
 ## Repo layout
 
 ```text
 contracts/registry/        Soroban registry contract (Rust) and its tests
 contracts/passkey-wallet/  Soroban smart account that one passkey controls, and its tests
+contracts/demo-token/      SEP-41 token that pays between exchanges only for accepted transfers, and its tests
 packages/sdk/              TypeScript library: challenges, ownership proofs, passkeys, the registry's typed client, Travel Rule records, sealing and discovery
 apps/web/                  Next.js site and API routes: the guided demo, Ana's page, both exchange consoles, timelines and the registry page
-scripts/                   npm run setup (testnet accounts, registry, DEMOEUR) and npm run e2e (both stories over HTTP)
+scripts/                   npm run setup (testnet accounts, registry, DEMOEUR, the demo token) and npm run e2e (both stories over HTTP)
 docs/                      The last end-to-end run's transaction hashes
 .github/workflows/         CI: contract checks and builds, library and app checks, secret scan
 ```
 
 ## Limits
 
-- **Demo data only.** The people are made up, and Exchange B refuses any ID number that doesn't start with TEST. DEMOEUR is a testnet token with no value.
+- **Demo data only.** The people are made up, and Exchange B refuses any ID number that doesn't start with TEST. DEMOEUR and TREUR are testnet tokens with no value.
 - **Not legal advice.** The record's fields follow our reading of the EU and Brazil rules; check them against the official texts before relying on them. A proof shows control of a wallet, not who the person is.
 - **Demo key handling.** One server runs both exchanges and holds their testnet keys, and Ana's demo wallet key, in environment variables. A real exchange keeps its keys in its own key management, on its own servers.
 - **One site, two exchanges.** Both home domains are paths on one site. A real exchange serves `stellar.toml` at the root of its own domain.
 - **One registry admin.** A single key registers and suspends exchanges. A shared registry would need a multisig or governance in its place.
 - **Records live with the exchanges.** Each copy of the app keeps its own: a file when run locally, Redis on the live site. A transfer made on one copy has no timeline on another.
+- **The token checks the transfer, not the amount.** The record's amount stays off-chain, with only its salted hash on Stellar, so the demo token can't compare it with the payment; Exchange B checks the amount when it credits the payment. The token pays each transfer once, in a single payment.
+- **One account sends for each exchange.** Stellar takes one pending transaction per account at a time, and each demo exchange pays and signs from a single account. The app sends from an account one transaction at a time, taking turns through Redis on the live site, so a busy demo waits its turn rather than failing; a real exchange would spread its sends over several accounts.
 - **A minimal passkey wallet.** One passkey per wallet, with no recovery: losing the passkey loses the wallet. The contract requires the user-present flag but not user verification, and it doesn't check the site's origin; the passkey itself signs only for the site that made it. Your browser remembers which wallet is yours, so clearing the site's data forgets its address.
 
 ## Roadmap
 
 - A draft SEP for the `stellar.toml` fields (the Travel Rule endpoint and encryption key) and the ownership-proof format.
-- A token that refuses a transfer between registered exchanges until `is_cleared` is true.
 - More country profiles than the EU's and Brazil's.
 - Production key management, one deployment per exchange, and mainnet.
 

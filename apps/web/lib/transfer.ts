@@ -29,6 +29,16 @@ export function exchangeConsole(id: string): string | null {
   return DEMO_EXCHANGES[id]?.console ?? null;
 }
 
+/**
+ * Whether a record's asset is a token contract's ("CODE:C..."), such as the
+ * demo token. A payment in it is a contract call, which can't carry a memo,
+ * so it names the transfer in its destination: a muxed address with the
+ * transfer ID as muxed ID.
+ */
+export function isTokenAsset(asset: string): boolean {
+  return /^[A-Za-z0-9]{1,12}:C[A-Z2-7]{55}$/.test(asset);
+}
+
 /** Whether `value` is a transfer ID: a non-zero u64 in decimal, as the registry and memo IDs take it. */
 export function isTransferId(value: string): boolean {
   return /^[1-9]\d{0,19}$/.test(value) && BigInt(value) < 2n ** 64n;
@@ -67,7 +77,11 @@ export interface Counterparty {
 /** A transfer as the sending exchange keeps it. */
 export interface VaspTransfer {
   kind: "vasp";
-  /** The transfer ID: a u64 in decimal, the registry key and the payment's memo ID. */
+  /**
+   * The transfer ID: a u64 in decimal, the registry key. The payment carries
+   * it as the muxed ID of its destination, or as its memo ID for transfers
+   * paid in DEMOEUR, before the demo token.
+   */
   id: string;
   from: string;
   to: string;
@@ -77,8 +91,11 @@ export interface VaspTransfer {
   currency: "EUR";
   /** The receiving exchange's Stellar account, which the payment goes to. */
   destination: string;
-  /** What the payment carries: DEMOEUR one to one, with 7 decimals. */
-  payout: { asset: "DEMOEUR"; amount: string };
+  /**
+   * What the payment carries, one to one, with 7 decimals: the demo token
+   * (TREUR), or DEMOEUR for transfers made before it.
+   */
+  payout: { asset: "TREUR" | "DEMOEUR"; amount: string };
   /** The fake customers' handles. */
   originator: string;
   beneficiary: string;

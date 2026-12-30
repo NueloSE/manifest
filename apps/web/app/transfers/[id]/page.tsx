@@ -84,6 +84,7 @@ async function Timeline({ params }: { params: Promise<{ id: string }> }) {
           registryId: config.registryId,
           demoeur: config.demoeur,
           passkeyWalletWasmHash: config.passkeyWalletWasmHash,
+          demoToken: config.demoToken,
           networkPassphrase: config.networkPassphrase,
           rpcUrl: stellarConfig.rpcUrl,
           horizonUrl: stellarConfig.horizonUrl,

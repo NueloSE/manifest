@@ -210,7 +210,10 @@ const STEPS: readonly DemoStep[] = [
       if (!transfer.payment) throw new Error("Exchange A didn't record the payment.");
       const checked = transfer.paymentNotice?.delivered ? " Exchange B checked the payment on Stellar." : "";
       return {
-        note: `${formatAssetAmount(transfer.payout.amount, transfer.payout.asset)}, with the transfer ID as its memo ID.${checked}`,
+        note:
+          transfer.payout.asset === "TREUR"
+            ? `${formatAssetAmount(transfer.payout.amount, transfer.payout.asset)} through the demo token, which checked the registry on-chain first. The transfer ID is the muxed ID of its destination.${checked}`
+            : `${formatAssetAmount(transfer.payout.amount, transfer.payout.asset)}, with the transfer ID as its memo ID.${checked}`,
         tx: { hash: transfer.payment.txHash, label: "Payment transaction" },
       };
     },

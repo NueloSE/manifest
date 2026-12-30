@@ -19,7 +19,7 @@ import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { RequestError, getJson, postJson } from "@/lib/api";
 import { formatAssetAmount, formatEuros, formatWholeEuros } from "@/lib/format";
-import { DEFAULT_TRANSFER_EUR, exchangeConsole, exchangeName, type VaspTransfer } from "@/lib/transfer";
+import { DEFAULT_TRANSFER_EUR, exchangeConsole, exchangeName, isTokenAsset, type VaspTransfer } from "@/lib/transfer";
 import { usePoll } from "@/lib/use-poll";
 import { MAX_WITHDRAWAL_EUR, centsToEuros, parseEuroCents } from "@/lib/withdrawal";
 
@@ -504,10 +504,18 @@ function TransferCard({
           <Step state={states.pay} title={payment ? `Paid ${receiver}` : `Pay ${receiver}`}>
             {payment && (
               <>
-                <p>
-                  {payout} to {receiver}&apos;s account, with the transfer ID as memo ID, so {receiver} can match it
-                  to this record.
-                </p>
+                {isTokenAsset(transfer.record.transfer.asset) ? (
+                  <p>
+                    {payout} through the demo token, which asked the registry on-chain and found the transfer
+                    accepted before it moved the money. It went to {receiver}&apos;s account with the transfer ID as
+                    muxed ID, so {receiver} can match it to this record.
+                  </p>
+                ) : (
+                  <p>
+                    {payout} to {receiver}&apos;s account, with the transfer ID as memo ID, so {receiver} can match it
+                    to this record.
+                  </p>
+                )}
                 <p>
                   <TxLink hash={payment.txHash}>View the payment</TxLink>
                 </p>

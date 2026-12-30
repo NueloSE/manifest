@@ -18,6 +18,7 @@ import {
   RegistryClient,
   base64ToBytes,
   bytesToHex,
+  demoTokenPaid,
   getTransfer,
   getVasp,
   hasProof,
@@ -79,6 +80,7 @@ export function stellarReader(config: BrowserRecheckConfig): StellarReader {
         wasmHash: executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null,
       };
     }),
+    tokenPaid: (token, id) => demoTokenPaid(server, config.networkPassphrase, token, id),
   };
 }
 

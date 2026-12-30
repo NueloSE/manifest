@@ -1,6 +1,7 @@
-// Pays a transfer from Exchange A, with the transfer ID as memo ID: a
-// withdrawal once its wallet is proved (or needs no proof), or a transfer to
-// another exchange once that exchange accepts it on Stellar.
+// Pays a transfer from Exchange A: a withdrawal once its wallet is proved (or
+// needs no proof), with the transfer ID as memo ID; or a transfer to another
+// exchange once that exchange accepts it on Stellar, through the demo token,
+// with the transfer ID as the muxed ID of its destination.
 
 import { respond, transferIdFrom } from "@/lib/server/http";
 import { services } from "@/lib/server/services";

@@ -17,6 +17,8 @@ export type PublicConfig =
       demoeur: { code: string; issuer: string; contract: string };
       /** The hash of the code passkey wallets run. */
       passkeyWalletWasmHash: string;
+      /** The demo token (TREUR), which pays between exchanges; `wasmHash` is the code it should run. */
+      demoToken: { code: string; contract: string; wasmHash: string };
       proofThresholdEur: number;
     }
   | {

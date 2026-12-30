@@ -112,7 +112,7 @@ export function amountToStroops(amount: string): bigint {
 }
 
 /** Stroops (10^-7 units) as a Stellar amount string with 7 decimals. */
-function stroopsToAmount(stroops: bigint): string {
+export function stroopsToAmount(stroops: bigint): string {
   const whole = stroops / 10_000_000n;
   const fraction = (stroops % 10_000_000n).toString().padStart(7, "0");
   return `${whole}.${fraction}`;

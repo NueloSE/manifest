@@ -8,12 +8,14 @@
 //                    endpoint, then commits the salted hash on Stellar
 //   refreshTransfer  reads the other exchange's decision from Stellar, not
 //                    from the other exchange
-//   payTransfer      once Stellar says accepted, pays with the transfer ID as
-//                    memo ID, then tells the other exchange which transaction
+//   payTransfer      once Stellar says accepted, pays through the demo token,
+//                    which checks the registry itself, with the transfer ID
+//                    as muxed ID, then tells the other exchange which transaction
 
 import "server-only";
 import { StrKey } from "@stellar/stellar-sdk";
 import {
+  DEMO_TOKEN_ERRORS,
   DiscoveryError,
   base64ToBytes,
   bytesToBase64,
@@ -27,7 +29,7 @@ import {
   type FakeCustomer,
 } from "@manifest/sdk";
 import { DEFAULT_TRANSFER_EUR, SENDING_PROFILE, type OnchainStep, type VaspTransfer } from "@/lib/transfer";
-import { centsToEuros, parseEuroCents, payoutFor } from "@/lib/withdrawal";
+import { centsToEuros, parseEuroCents, stroopsToAmount } from "@/lib/withdrawal";
 import { ApiError, failedOnStellar } from "./http";
 import { PeerError } from "./peers";
 import { assertNotBusy, randomTransferId, type Services } from "./services";
@@ -114,7 +116,7 @@ export async function createTransfer(
       originatingVasp: from.id,
       beneficiaryVasp: to,
       amount,
-      asset: `${s.config.demoeur.getCode()}:${s.config.demoeur.getIssuer()}`,
+      asset: `${s.config.demoToken.code}:${s.config.demoToken.contractId}`,
       destination,
       network: s.config.networkPassphrase,
     },
@@ -137,7 +139,8 @@ export async function createTransfer(
     amount,
     currency: "EUR",
     destination,
-    payout: { asset: "DEMOEUR", amount: payoutFor(cents, "DEMOEUR", false).amount },
+    // 1 cent is 0.01 TREUR: 100,000 stroops.
+    payout: { asset: "TREUR", amount: stroopsToAmount(BigInt(cents) * 100_000n) },
     originator: originator.handle,
     beneficiary: beneficiary.handle,
     counterparty: {
@@ -290,9 +293,13 @@ export async function refreshTransfer(s: Services, transfer: VaspTransfer): Prom
 }
 
 /**
- * Pays an accepted transfer from Exchange A's account, with the transfer ID
- * as memo ID, then tells the other exchange the transaction's hash. The
- * registry, not the other exchange's word, says whether to pay.
+ * Pays an accepted transfer from Exchange A's account, then tells the other
+ * exchange the transaction's hash. The registry, not the other exchange's
+ * word, says whether to pay: Exchange A asks it first, and the demo token
+ * asks it again on-chain and refuses to pay a transfer it doesn't show as
+ * accepted. The token payment names the transfer ID as the muxed ID of its
+ * destination; a transfer made before the token pays DEMOEUR with the
+ * transfer ID as memo ID.
  */
 export async function payTransfer(s: Services, id: string): Promise<VaspTransfer> {
   let transfer = await refreshTransfer(s, await getVaspTransfer(s, id));
@@ -312,16 +319,29 @@ export async function payTransfer(s: Services, id: string): Promise<VaspTransfer
     assertNotBusy(current.busy, s.now());
     return { ...current, busy: { kind: "paying", since: s.now().toISOString() } };
   });
-  let sent;
+  let sent: { hash: string; ledger: number };
   try {
-    sent = await s.chain.pay({
-      destination: transfer.destination,
-      payout: { asset: "DEMOEUR", amount: transfer.payout.amount, createsAccount: false },
-      memoId: id,
-    });
+    sent =
+      transfer.payout.asset === "TREUR"
+        ? await s.chain.payToken({ destination: transfer.destination, transferId: id, amount: transfer.payout.amount })
+        : await s.chain.pay({
+            destination: transfer.destination,
+            payout: { asset: "DEMOEUR", amount: transfer.payout.amount, createsAccount: false },
+            memoId: id,
+          });
   } catch (error) {
-    await s.store.update("transfers", id, (current) => ({ ...current, busy: undefined }));
-    throw failedOnStellar("payment", error);
+    // AlreadyPaid: an earlier try may have landed without its answer reaching us.
+    const recovered =
+      transfer.payout.asset === "TREUR" && isContractError(error, DEMO_TOKEN_ERRORS.AlreadyPaid)
+        ? await s.chain
+            .findTokenPayment({ destination: transfer.destination, transferId: id, fromLedger: transfer.commit?.ledger ?? 1 })
+            .catch(() => null)
+        : null;
+    if (!recovered) {
+      await s.store.update("transfers", id, (current) => ({ ...current, busy: undefined }));
+      throw failedOnStellar("payment", error, tokenRefusals(transfer));
+    }
+    sent = { hash: recovered.txHash, ledger: recovered.ledger };
   }
   transfer = await s.store.update("transfers", id, (current) => ({
     ...current,
@@ -348,6 +368,34 @@ async function notify(s: Services, transfer: VaspTransfer): Promise<NonNullable<
   } catch (error) {
     return { delivered: false, at, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** What the demo token's refusals mean for this transfer, in words. */
+function tokenRefusals(transfer: VaspTransfer): Record<number, ApiError> {
+  if (transfer.payout.asset !== "TREUR") return {};
+  const who = transfer.counterparty.name ?? transfer.to;
+  return {
+    [DEMO_TOKEN_ERRORS.NotCleared]: new ApiError(
+      409,
+      "not_cleared",
+      `The demo token asked the registry and refused: Stellar doesn't show this transfer to ${who} as accepted.`,
+    ),
+    [DEMO_TOKEN_ERRORS.AlreadyPaid]: new ApiError(
+      409,
+      "already_paid",
+      "The demo token has already paid this transfer, but that payment isn't visible yet. Try again in a moment.",
+    ),
+    [DEMO_TOKEN_ERRORS.WrongExchanges]: new ApiError(
+      409,
+      "wrong_exchanges",
+      `The registry has transfer ${transfer.id} between other exchanges, so the demo token won't pay it to ${who}.`,
+    ),
+    [DEMO_TOKEN_ERRORS.InsufficientBalance]: new ApiError(
+      502,
+      "float_empty",
+      "Exchange A has run out of TREUR. Run `npm run setup` to top it up, then try again.",
+    ),
+  };
 }
 
 function assertCanPay(transfer: VaspTransfer): void {

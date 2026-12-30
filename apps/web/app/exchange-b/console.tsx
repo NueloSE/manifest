@@ -20,7 +20,7 @@ import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { getJson, postJson } from "@/lib/api";
 import { formatAssetAmount } from "@/lib/format";
-import { exchangeConsole, exchangeName, type InboxView } from "@/lib/transfer";
+import { exchangeConsole, exchangeName, isTokenAsset, type InboxView } from "@/lib/transfer";
 import { usePoll } from "@/lib/use-poll";
 
 /** While a record waits for its hash or its payment, look often; otherwise, now and then for new records. */
@@ -330,8 +330,11 @@ function InboxCard({
                 {payment ? (
                   <>
                     <p>
-                      {me} checked the payment on Stellar: its memo ID is this transfer&apos;s ID, the amount and
-                      asset match, and it comes from an account the registry links to {sender}.
+                      {me} checked the payment on Stellar:{" "}
+                      {isTokenAsset(record.transfer.asset)
+                        ? "it names this transfer's ID in its destination, as muxed ID"
+                        : "its memo ID is this transfer's ID"}
+                      , the amount and asset match, and it comes from an account the registry links to {sender}.
                     </p>
                     <p>
                       <TxLink hash={payment.txHash}>View the payment</TxLink>

@@ -11,6 +11,7 @@ import type {
 } from "@manifest/sdk";
 import type { ReactNode } from "react";
 import { formatAssetAmount } from "@/lib/format";
+import { isTokenAsset } from "@/lib/transfer";
 import { Address } from "./address";
 
 const TESTNET = "Test SDF Network ; September 2015";
@@ -72,11 +73,16 @@ export function RecordDetails({ record }: { record: TravelRuleRecord }) {
           <Field term="Amount">
             <span className="tabular-nums">{formatAssetAmount(transfer.amount, code ?? transfer.asset)}</span>
           </Field>
-          {issuer && (
-            <Field term="Issuer">
-              <Address value={issuer} label={`${code} issuer`} />
-            </Field>
-          )}
+          {issuer &&
+            (isTokenAsset(transfer.asset) ? (
+              <Field term="Token contract">
+                <Address value={issuer} kind="contract" label={`${code} token contract`} />
+              </Field>
+            ) : (
+              <Field term="Issuer">
+                <Address value={issuer} label={`${code} issuer`} />
+              </Field>
+            ))}
           <Field term="Pays">
             <Address value={transfer.destination} label="destination account" />
           </Field>

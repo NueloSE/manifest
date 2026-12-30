@@ -5,7 +5,7 @@
 
 import "server-only";
 import { Asset, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { base64ToBytes, boxKeyPair, testnet, type BoxKeyPair } from "@manifest/sdk";
+import { DEMO_TOKEN, base64ToBytes, boxKeyPair, demoTokenAddress, testnet, type BoxKeyPair } from "@manifest/sdk";
 import { stellarConfig } from "@/lib/stellar";
 
 export const EXCHANGE_A_ID = "exchange_a";
@@ -37,6 +37,13 @@ export interface ServerConfig {
   demoAna: Keypair | null;
   /** The hash of the passkey wallet's code on the network, which new passkey wallets deploy from. */
   passkeyWalletWasmHash: string;
+  /**
+   * The demo token (TREUR), which pays between exchanges only for transfers
+   * the registry shows as accepted. Setup deploys it from the DEMOEUR
+   * issuer's account, so its address follows from the issuer and the
+   * registry. `wasmHash` is the code it should run.
+   */
+  demoToken: { code: string; contractId: string; wasmHash: string };
 }
 
 /** Thrown when the environment lacks what `npm run setup` writes. */
@@ -77,8 +84,9 @@ export function serverConfig(env: Env = process.env): ServerConfig {
   const anaSecret = env.DEMO_ANA_SECRET_KEY?.trim();
   const demoAna = anaSecret && StrKey.isValidEd25519SecretSeed(anaSecret) ? Keypair.fromSecret(anaSecret) : null;
 
+  const networkPassphrase = env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? stellarConfig.networkPassphrase;
   return {
-    networkPassphrase: env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? stellarConfig.networkPassphrase,
+    networkPassphrase,
     rpcUrl: env.NEXT_PUBLIC_STELLAR_RPC_URL ?? stellarConfig.rpcUrl,
     registryId,
     exchangeA: { id: EXCHANGE_A_ID, keypair: Keypair.fromSecret(exchangeASecret), box: boxKeyPair(exchangeABox) },
@@ -86,10 +94,19 @@ export function serverConfig(env: Env = process.env): ServerConfig {
     demoeur: new Asset(DEMOEUR_CODE, issuer),
     demoAna,
     // CI's build unless setup had to upload a local one, after a testnet reset.
-    passkeyWalletWasmHash: /^[0-9a-f]{64}$/.test(env.MANIFEST_PASSKEY_WALLET_WASM_HASH?.trim() ?? "")
-      ? env.MANIFEST_PASSKEY_WALLET_WASM_HASH!.trim()
-      : testnet.passkeyWallet.wasmHash,
+    passkeyWalletWasmHash: wasmHash(env.MANIFEST_PASSKEY_WALLET_WASM_HASH) ?? testnet.passkeyWallet.wasmHash,
+    demoToken: {
+      code: DEMO_TOKEN.symbol,
+      contractId: demoTokenAddress({ admin: issuer, registryId, networkPassphrase }),
+      wasmHash: wasmHash(env.MANIFEST_DEMO_TOKEN_WASM_HASH) ?? testnet.demoToken.wasmHash,
+    },
   };
+}
+
+/** A wasm hash from the environment, or null when it's unset or not 64 hex characters. */
+function wasmHash(value: string | undefined): string | null {
+  const hash = value?.trim() ?? "";
+  return /^[0-9a-f]{64}$/.test(hash) ? hash : null;
 }
 
 /** The exchange this server runs under a registry ID, or null if it runs none. */

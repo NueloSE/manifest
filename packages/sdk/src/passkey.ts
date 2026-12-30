@@ -20,12 +20,12 @@ import {
   Address,
   Keypair,
   Operation,
-  StrKey,
   hash,
   nativeToScVal,
   xdr,
   type rpc,
 } from "@stellar/stellar-sdk";
+import { deployedContractAddress } from "./contract-address.ts";
 import { base64ToBytes, bytesToHex, hexToBytes } from "./encoding.ts";
 import { submitTransaction, type SubmittedTransaction } from "./proofs.ts";
 
@@ -228,18 +228,7 @@ export interface PasskeyWalletAddressParams {
 
 /** The wallet's C address for this passkey and deployer, known before it's deployed. */
 export function passkeyWalletAddress({ deployer, publicKey, networkPassphrase }: PasskeyWalletAddressParams): string {
-  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-    new xdr.HashIdPreimageContractId({
-      networkId: hash(new TextEncoder().encode(networkPassphrase)),
-      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({
-          address: Address.fromString(deployer).toScAddress(),
-          salt: passkeyWalletSalt(publicKey),
-        }),
-      ),
-    }),
-  );
-  return StrKey.encodeContract(hash(preimage.toXdr()));
+  return deployedContractAddress({ deployer, salt: passkeyWalletSalt(publicKey), networkPassphrase });
 }
 
 export interface DeployPasskeyWalletParams {
