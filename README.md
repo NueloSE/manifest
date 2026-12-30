@@ -105,7 +105,7 @@ Each claim, and how to check it without trusting this site or this README:
 | Only the receiving exchange can accept, and only once | Contract tests `decide_needs_the_receiving_exchange` and `decide_happens_once` in [`contracts/registry/src/test/transfers.rs`](contracts/registry/src/test/transfers.rs). The re-check checks that the decision's source account is linked to the receiving exchange. |
 | Exchange A pays only after Exchange B accepts | The demo token enforces it on-chain: it won't pay one exchange from another for a transfer the registry doesn't show as accepted. `npm run e2e` simulates that payment before the decision and after a rejection, and the token refuses both (`NotCleared`). The re-check compares ledgers: the payment landed after the decision. Contract tests `refuses_a_transfer_the_registry_doesnt_show_as_accepted` and `refuses_a_transfer_between_other_exchanges` in [`contracts/demo-token/src/test.rs`](contracts/demo-token/src/test.rs). |
 | Each payment is tied to its record | A payment between exchanges names the transfer ID as the muxed ID of its destination, and the token pays each transfer ID once: `npm run e2e` tries a second payment (`AlreadyPaid`) and one that names no transfer (`NoTransferId`), and the token refuses both. A withdrawal's payment carries the transfer ID as memo ID; one to a passkey wallet is a token contract call, which can't carry a memo, so the re-check matches its recipient, amount and sender instead. Contract test: `pays_an_accepted_transfer_once`. |
-| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build. The re-check does the same for a passkey wallet, and for the demo token that paid a transfer. To check it yourself, see [On testnet](#on-testnet), [the passkey wallet's code](#passkey-wallet-contract) and [the demo token's](#demo-token-contract). |
+| The deployed code is this repository's code | The [registry page](https://manifest-seven-zeta.vercel.app/registry) compares the hash of the code the contract runs with CI's attested build. The re-check does the same for a passkey wallet, and for the demo token that paid a transfer. To check it yourself, see [On testnet](#on-testnet), [the passkey wallet's code](#the-passkey-wallet-on-testnet) and [the demo token's](#the-demo-token-on-testnet). |
 
 ## Run it locally
 
@@ -191,7 +191,7 @@ The app deploys each wallet from Exchange A's account, with SHA-256 of the publi
 |---|---|
 | Code | Wasm hash `10f30760875b706d801a28d00e1925740c43a0f1be5ded034900b317f371b6f6`, built by CI from commit [`157dd9f`](https://github.com/NueloSE/manifest/commit/157dd9fc8f6ef026b7f53b2154f9881b9eb769c8) ([run](https://github.com/NueloSE/manifest/actions/runs/52547846752)) |
 | Upload | [transaction](https://stellar.expert/explorer/testnet/tx/f180b7078d2df223158e66162f728bfce1f01e61ef50c11f6a5e4c171fcbe946) |
-| A wallet | [`CBJ4J…L3I4`](https://stellar.expert/explorer/testnet/contract/CBJ4JEMSYFJJ6TSW5QT4C7LG4GV46SATHPDANZJWMKYM7WVIWLVGL3I4), deployed by the last end-to-end run ([`32fcd84b…`](https://stellar.expert/explorer/testnet/tx/32fcd84bafa962ef065af29764bfcc20dfff1747bc7600f852fab37f9defdb1d)), which then proved control with it |
+| A wallet | [`CDUXZ…4F5L`](https://stellar.expert/explorer/testnet/contract/CDUXZQ3CKXKGEBATBSYY2ECRIZUBCEYUBZ4WQXMKMX4UOZLGWKBE4F5L), deployed by the last end-to-end run ([`31b229e2…`](https://stellar.expert/explorer/testnet/tx/31b229e20e0206d34cb43f0fad3a05338ba396d5f444ff1a63ed9feb0a2601a0)), which then proved control with it |
 
 Every passkey wallet the app deploys runs this code, and a passkey withdrawal's re-check compares the wallet's code with this hash. To check the code against CI's build:
 
@@ -222,24 +222,45 @@ Its events are SEP-41's: a payment that names a transfer publishes `transfer` wi
 
 **Why a demo token, and not USDC?** A token's rules belong to its issuer: no contract can make USDC or EURC ask the registry before it pays. Paid in them, the rule holds only as well as the sending exchange's software, as with DEMOEUR here: Exchange A asks the registry first, and the re-check proves the order afterwards. TREUR is the one check an issuer would add to `transfer` so that the network enforces it. Two existing designs come close: a [SEP-8](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0008.md) regulated asset puts the check on the issuer's approval server, not on-chain; and the compliance hooks of [OpenZeppelin's ERC-3643 token for Stellar](https://github.com/OpenZeppelin/stellar-contracts/tree/main/packages/tokens/src/rwa) see the two wallets and the amount but no transfer ID, so they can't tie a payment to one accepted transfer. Testnet also has no euro to mint for demo amounts: Circle's faucet gives 20 USDC every 2 hours.
 
+### The demo token on testnet
+
+| | |
+|---|---|
+| Token | [`CD7OCDANFI7EANF6DOAYT2OF2DBFZA5F5QPXCJYOY6FOTFBNENXPCM2V`](https://stellar.expert/explorer/testnet/contract/CD7OCDANFI7EANF6DOAYT2OF2DBFZA5F5QPXCJYOY6FOTFBNENXPCM2V), the live site's token; it reads the live site's registry, `CAFIUHCQ…FDNB` |
+| Code | Wasm hash `0d68eacddd09d279bd55bc7abb74d2ea41a0d1272049c3561f27878cf32b8150`, built by CI from commit [`09d30f2`](https://github.com/NueloSE/manifest/commit/09d30f2cbcc77d5e30b8d96f494e3784ea2e40d9) ([run](https://github.com/NueloSE/manifest/actions/runs/52658228269)) |
+| Upload, deploy and mint | [upload](https://stellar.expert/explorer/testnet/tx/5220d209a5d93047394e8d41a90d95e11e6b3e9baccfc529f2a817d86a4e3d10), [deploy](https://stellar.expert/explorer/testnet/tx/71e6ed24c536f51acfd91f386285c785cd59a887e5e8804b50bd2514b59bbe13), [100,000,000 TREUR for Exchange A](https://stellar.expert/explorer/testnet/tx/868d88cd85929269aff609a08bb2a5224b26a711ef49a17dbdb320a3ab32f5ae) |
+| A payment | [`e30ed852…`](https://stellar.expert/explorer/testnet/tx/e30ed852e2af5f2a9d83043f507f143b0675fbd04287471db60a9d15014f7ec3), from the last end-to-end run: 2,000 TREUR to Exchange B's account with muxed ID 16800167839368323136, the transfer Exchange B accepted |
+
+A transfer's re-check compares the code of the token that paid it with this hash. To check the code against CI's build:
+
+```bash
+stellar contract fetch --id CD7OCDANFI7EANF6DOAYT2OF2DBFZA5F5QPXCJYOY6FOTFBNENXPCM2V --network testnet --out-file demo-token.wasm
+shasum -a 256 demo-token.wasm                                   # the hash above
+gh attestation verify demo-token.wasm --repo NueloSE/manifest   # GitHub's signed record of the CI run that built it
+```
+
+Like the registry, it builds on macOS to the same functions in another order, so a local Mac build has another hash.
+
 ## Transactions from the last end-to-end run
 
-`npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 29 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
+`npm run e2e` runs both stories over HTTP against a running app, checks each step on Stellar, and saves the hashes to [docs/testnet-run.json](docs/testnet-run.json). The last run, on 30 Dec, was against the live site (`npm run e2e -- https://manifest-seven-zeta.vercel.app`):
 
 | Story 1 | Proof | Payment |
 |---|---|---|
-| Ana's demo wallet, proved on Stellar | [`ebfe9a73…`](https://stellar.expert/explorer/testnet/tx/ebfe9a73eef8292136a84375db4d15d512caa2ba6d5d838b41557b9cc8a49839) | [`e73238c0…`](https://stellar.expert/explorer/testnet/tx/e73238c0e1cd9a114b176450b08ac8c6d05eb64c45c26ea3bb60640ce288d86f): 1,500 DEMOEUR, with the transfer ID as memo ID |
-| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`142065bc…`](https://stellar.expert/explorer/testnet/tx/142065bc740189abf38b19a3c27eae1d4a9ee0eff733b14050af850fbbf4c0c2): 15 XLM, with the transfer ID as memo ID |
-| A new passkey wallet ([deployed](https://stellar.expert/explorer/testnet/tx/32fcd84bafa962ef065af29764bfcc20dfff1747bc7600f852fab37f9defdb1d)), proved on Stellar by its passkey | [`2cfdfa6d…`](https://stellar.expert/explorer/testnet/tx/2cfdfa6d8dd74bc0fd3b71ae319aa865fe687b97ef54da8b2ee1d62fe01f9def) | [`b6b993ac…`](https://stellar.expert/explorer/testnet/tx/b6b993acb77036d710bc0428d7a38ebb99555ceef0fe96b05458cd76ad5e7857): 1,500 DEMOEUR through DEMOEUR's token contract |
+| Ana's demo wallet, proved on Stellar | [`fc49db0c…`](https://stellar.expert/explorer/testnet/tx/fc49db0c9f6aadd9e026a6a7bd61ddf9cabb560ce8b57ec74482e5ae4b32b71b) | [`035aebd1…`](https://stellar.expert/explorer/testnet/tx/035aebd1d87610c017766d82c8e15b3a7c0a55be9dff35da6c7cccc209431294): 1,500 DEMOEUR, with the transfer ID as memo ID |
+| A new wallet funded by Friendbot, proved with a signed message | Off-chain | [`7bf69f43…`](https://stellar.expert/explorer/testnet/tx/7bf69f43e7e296c99879c6e024ca36a54087fe7bcbf198afe939814f4c8f9dfb): 15 XLM, with the transfer ID as memo ID |
+| A new passkey wallet ([deployed](https://stellar.expert/explorer/testnet/tx/31b229e20e0206d34cb43f0fad3a05338ba396d5f444ff1a63ed9feb0a2601a0)), proved on Stellar by its passkey | [`b57a6c5d…`](https://stellar.expert/explorer/testnet/tx/b57a6c5d4ace184e2f8de00dfb9f5e60dd17009ce7d5d77d473ada79bc32b17a) | [`c7429f2d…`](https://stellar.expert/explorer/testnet/tx/c7429f2d10269279ecc995ef566291b2170e40a4094270dbf75b357c96c2bf8a): 1,500 DEMOEUR through DEMOEUR's token contract |
 
 Before that proof, the run had another passkey sign for the same wallet: the wallet's contract refused it, so nothing reached the chain.
 
-| Story 2 | Commit (the salted hash) | Decision | Payment, with the transfer ID as memo ID |
+| Story 2 | Commit (the salted hash) | Decision | Payment through the demo token |
 |---|---|---|---|
-| Ana to Lucas, €2,000, accepted | [`2aa4747f…`](https://stellar.expert/explorer/testnet/tx/2aa4747fb3c5af5679c32eb08ac4857514ef99b8402ed75b574342f0b95dc9df) | [`9ec9fad5…`](https://stellar.expert/explorer/testnet/tx/9ec9fad53aa1afc2b8f35980efc7a99d0b253bca528142cec2ad601520769725): accepted | [`befc8b11…`](https://stellar.expert/explorer/testnet/tx/befc8b1181d344b32e690f210da5756bb7d480a521f4d02346dfdc33d175321e): 2,000 DEMOEUR |
-| Javier to Mariana, €750, rejected | [`dddd12d6…`](https://stellar.expert/explorer/testnet/tx/dddd12d6584d9bf5596a3dd6445e0ca9521cfe05a8f39923cbdc491544919aba) | [`14ba80d1…`](https://stellar.expert/explorer/testnet/tx/14ba80d10c781535494472bc62fdea975ab49a7babb67edda148a0b6c9049c05): rejected | None: Exchange A won't pay |
+| Ana to Lucas, €2,000, accepted | [`a81ec0ce…`](https://stellar.expert/explorer/testnet/tx/a81ec0ce1f6cd13caa8c5578b38fb16fde37221f80acc538c9251f837ca7d728) | [`66db9fb6…`](https://stellar.expert/explorer/testnet/tx/66db9fb6628fcccaa7e0c49a4ec301f915ed368371791dc814c6ea7bd517cc2c): accepted | [`e30ed852…`](https://stellar.expert/explorer/testnet/tx/e30ed852e2af5f2a9d83043f507f143b0675fbd04287471db60a9d15014f7ec3): 2,000 TREUR, with the transfer ID as muxed ID |
+| Javier to Mariana, €750, rejected | [`cde4ef9c…`](https://stellar.expert/explorer/testnet/tx/cde4ef9c343d1b1e015aa3e60a9711aea55bab6e80a697bbb2b9a67a7603e48b) | [`cbd34a51…`](https://stellar.expert/explorer/testnet/tx/cbd34a5172124b26dd1b7b5e360f444d4914e5fd7536a451012e71007203b8d8): rejected | None: Exchange A won't pay, and the token would refuse |
 
-Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/2111567197521399635), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/17209898609712311758), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/16101695393833672949) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/2919710261027156038).
+Around those payments, the run had Exchange A try payments the token must refuse, as simulations, which reach no ledger: before each decision and after the rejection (`NotCleared`), a second payment of the accepted transfer (`AlreadyPaid`), and one that names no transfer (`NoTransferId`). The token refused each.
+
+Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/676937870935675295), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/11168804087046709213), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/16800167839368323136) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/6722274502997356767).
 
 The run recomputes each committed hash from the record and its salt, and checks that the commit transaction, as stored on Stellar, holds none of the record's personal details or its amount.
 
