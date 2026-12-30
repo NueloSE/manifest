@@ -96,6 +96,19 @@ export default function Home() {
             Exchange A sends Ana&apos;s euros to Lucas at Exchange B. The record goes sealed to Exchange B; Stellar gets
             a salted hash and Exchange B&apos;s answer.
           </Story>
+          <Story
+            wide
+            title="3. Prove a wallet before a payout"
+            actions={
+              <Link href="/payouts" className={buttonClass("secondary")}>
+                Make a payout request
+              </Link>
+            }
+          >
+            The same proof works for anyone who pays out, such as a prize fund or a payroll. The payer sends a link,
+            the payee proves the wallet with one signature, and the payer checks it on Stellar before paying, with no
+            test payment first.
+          </Story>
         </div>
       </section>
 
@@ -153,9 +166,22 @@ function Point({ lead, children }: { lead: string; children: ReactNode }) {
   );
 }
 
-function Story({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
+function Story({
+  title,
+  actions,
+  wide = false,
+  children,
+}: {
+  title: string;
+  actions: ReactNode;
+  /** Across both columns. */
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+    <section
+      className={`flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6 ${wide ? "sm:col-span-2" : ""}`}
+    >
       <h3 className="text-lg font-semibold">{title}</h3>
       <p className="flex-1 text-sm text-pretty text-muted-foreground">{children}</p>
       <div className="flex flex-wrap gap-3 pt-1">{actions}</div>

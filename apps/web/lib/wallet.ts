@@ -49,6 +49,18 @@ export async function walletSignAuthEntry(
   return nonEmpty(signedAuthEntry);
 }
 
+/** Asks the wallet to sign a transaction from `address`; returns the signed transaction's XDR. */
+export async function walletSignTransaction(
+  networkPassphrase: string,
+  address: string,
+  transactionXdr: string,
+): Promise<string> {
+  const kit = await loadKit(networkPassphrase);
+  const { signedTxXdr } = await kit.signTransaction(transactionXdr, { address, networkPassphrase });
+  if (!signedTxXdr) throw new Error("The wallet returned no transaction. Try again, or try another wallet.");
+  return signedTxXdr;
+}
+
 /** Whether an error means the person closed the wallet or declined: a choice, not a failure. */
 export function isUserRejection(error: unknown): boolean {
   return /closed|reject|denied|declin|cancel/i.test(errorText(error));
