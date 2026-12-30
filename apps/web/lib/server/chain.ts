@@ -34,6 +34,7 @@ import {
 } from "@manifest/sdk";
 import { amountToStroops, type Payout } from "@/lib/withdrawal";
 import type { ServerConfig } from "./config";
+import { getSendQueue, type SendQueue } from "./send-queue";
 
 export interface AccountState {
   exists: boolean;
@@ -117,7 +118,11 @@ export interface Chain {
   registryInfo(): Promise<{ admin: string; wasmHash: string | null }>;
 }
 
-export function getChain(config: ServerConfig): Chain {
+/**
+ * Stellar for the routes. Each send from an exchange's account waits its turn
+ * in `queue`, so the app's own requests don't collide on that account.
+ */
+export function getChain(config: ServerConfig, queue: SendQueue = getSendQueue()): Chain {
   const server = new rpc.Server(config.rpcUrl);
   const registry = new RegistryClient({
     contractId: config.registryId,
@@ -139,18 +144,27 @@ export function getChain(config: ServerConfig): Chain {
 
   /** Calls a registry function in a transaction from `source`, which pays and, as the admin, authorizes it. */
   function invoke(source: Keypair, fn: "commit" | "decide", args: Record<string, unknown>) {
-    return submitTransaction({
-      server,
-      source,
-      networkPassphrase: config.networkPassphrase,
-      operations: [
-        Operation.invokeContractFunction({
-          contract: config.registryId,
-          function: fn,
-          args: registry.spec.funcArgsToScVals(fn, args),
-        }),
-      ],
-    });
+    return queue.run(source.publicKey(), () =>
+      submitTransaction({
+        server,
+        source,
+        networkPassphrase: config.networkPassphrase,
+        operations: [
+          Operation.invokeContractFunction({
+            contract: config.registryId,
+            function: fn,
+            args: registry.spec.funcArgsToScVals(fn, args),
+          }),
+        ],
+      }),
+    );
+  }
+
+  /** Sends operations from Exchange A's account, in its turn. */
+  function sendFromExchange(operations: xdr.Operation[], memo?: Memo) {
+    return queue.run(exchange.publicKey(), () =>
+      submitTransaction({ server, source: exchange, networkPassphrase: config.networkPassphrase, operations, memo }),
+    );
   }
 
   return {
@@ -173,15 +187,17 @@ export function getChain(config: ServerConfig): Chain {
     },
 
     submitProveControl: ({ owner, nonce, signedEntry }) =>
-      submitProveControl({
-        server,
-        source: exchange,
-        contractId: config.registryId,
-        owner,
-        nonce,
-        signedEntry,
-        networkPassphrase: config.networkPassphrase,
-      }),
+      queue.run(exchange.publicKey(), () =>
+        submitProveControl({
+          server,
+          source: exchange,
+          contractId: config.registryId,
+          owner,
+          nonce,
+          signedEntry,
+          networkPassphrase: config.networkPassphrase,
+        }),
+      ),
 
     pay({ destination, payout, memoId }) {
       const operation = payout.createsAccount
@@ -191,32 +207,21 @@ export function getChain(config: ServerConfig): Chain {
             asset: payout.asset === "DEMOEUR" ? config.demoeur : Asset.native(),
             amount: payout.amount,
           });
-      return submitTransaction({
-        server,
-        source: exchange,
-        networkPassphrase: config.networkPassphrase,
-        operations: [operation],
-        memo: Memo.id(memoId),
-      });
+      return sendFromExchange([operation], Memo.id(memoId));
     },
 
     payContract({ destination, amount }) {
-      return submitTransaction({
-        server,
-        source: exchange,
-        networkPassphrase: config.networkPassphrase,
-        operations: [
-          Operation.invokeContractFunction({
-            contract: config.demoeur.contractId(config.networkPassphrase),
-            function: "transfer",
-            args: [
-              nativeToScVal(exchange.publicKey(), { type: "address" }),
-              nativeToScVal(destination, { type: "address" }),
-              nativeToScVal(amountToStroops(amount), { type: "i128" }),
-            ],
-          }),
-        ],
-      });
+      return sendFromExchange([
+        Operation.invokeContractFunction({
+          contract: config.demoeur.contractId(config.networkPassphrase),
+          function: "transfer",
+          args: [
+            nativeToScVal(exchange.publicKey(), { type: "address" }),
+            nativeToScVal(destination, { type: "address" }),
+            nativeToScVal(amountToStroops(amount), { type: "i128" }),
+          ],
+        }),
+      ]);
     },
 
     contractCode,
@@ -229,13 +234,15 @@ export function getChain(config: ServerConfig): Chain {
       });
       if ((await contractCode(address)).exists) return { address, tx: null };
       try {
-        const sent = await deployPasskeyWallet({
-          server,
-          source: exchange,
-          networkPassphrase: config.networkPassphrase,
-          wasmHash: config.passkeyWalletWasmHash,
-          publicKey,
-        });
+        const sent = await queue.run(exchange.publicKey(), () =>
+          deployPasskeyWallet({
+            server,
+            source: exchange,
+            networkPassphrase: config.networkPassphrase,
+            wasmHash: config.passkeyWalletWasmHash,
+            publicKey,
+          }),
+        );
         return { address, tx: { hash: sent.hash, ledger: sent.ledger } };
       } catch (error) {
         // Two requests for the same key: the other one deployed it first.

@@ -78,16 +78,19 @@ type Env = Record<string, string | undefined>;
  * otherwise the file. `namespace` keeps each registry's records apart.
  */
 export function getStore(namespace: string, env: Env = process.env): Store {
+  const redis = redisFromEnv(env);
+  return redis ? redisStore(redis, `manifest:${namespace}`) : fileStore();
+}
+
+/** A Redis client when its settings are present, else null. The send queue uses it too. */
+export function redisFromEnv(env: Env = process.env): Redis | null {
   // || rather than ??, so an empty line copied from .env.example counts as unset.
   const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
   const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
-  if (url && token) {
-    // Raw strings in and out: the store does its own JSON, so a compare-and-set
-    // compares exactly what was read.
-    const redis = new Redis({ url, token, automaticDeserialization: false, enableTelemetry: false });
-    return redisStore(redis, `manifest:${namespace}`);
-  }
-  return fileStore();
+  if (!url || !token) return null;
+  // Raw strings in and out: the store does its own JSON, so a compare-and-set
+  // compares exactly what was read.
+  return new Redis({ url, token, automaticDeserialization: false, enableTelemetry: false });
 }
 
 // --- The file ----------------------------------------------------------------
