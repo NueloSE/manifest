@@ -47,6 +47,7 @@ async function Flow({ searchParams }: { searchParams: PageProps<"/payouts">["sea
       registryId={config.registryId}
       networkPassphrase={config.networkPassphrase}
       rpcUrl={stellarConfig.rpcUrl}
+      horizonUrl={stellarConfig.horizonUrl}
       opened={open(request, signature)}
     />
   );

@@ -3,7 +3,8 @@
 // Payout proofs in the browser. A payer makes a request link that names the
 // payee's wallet; the payee proves control of it, with prove_control sent
 // from their own account or with a signed message; the payer checks the
-// proof from the link alone, then pays with the payout ID as the memo ID.
+// proof from the link alone, then pays with the payout ID as the memo ID,
+// after looking on Stellar for an earlier payment that carries it.
 // Everything here talks to Stellar directly: this app's server only serves
 // the page.
 
@@ -18,12 +19,14 @@ import {
   createPayoutRequest,
   decodeSignature,
   encodePayoutRequest,
+  findEarlierPayouts,
   payoutMemo,
   payoutOperation,
   proofTime,
   proveControlOperation,
   sendSigned,
   verifyChallengeSignature,
+  type EarlierPayouts,
   type OwnershipChallenge,
   type PayoutProofCheck,
   type SubmittedTransaction,
@@ -63,6 +66,9 @@ const EXPIRIES = [
   { seconds: 604_800, label: "7 days" },
 ] as const;
 
+/** The search for payments of this payout already on Stellar. */
+type Earlier = { status: "looking" } | { status: "done"; found: EarlierPayouts } | { status: "failed"; message: string };
+
 type Step = "idle" | "payeeWallet" | "connecting" | "proving" | "funding" | "checking" | "payerWallet" | "paying";
 
 interface Problem {
@@ -90,11 +96,13 @@ export function PayoutFlow({
   registryId,
   networkPassphrase,
   rpcUrl,
+  horizonUrl,
   opened,
 }: {
   registryId: string;
   networkPassphrase: string;
   rpcUrl: string;
+  horizonUrl: string;
   opened: Opened;
 }) {
   const server = useMemo(() => new rpc.Server(rpcUrl), [rpcUrl]);
@@ -124,6 +132,9 @@ export function PayoutFlow({
   const [result, setResult] = useState<PayoutProofCheck | null>(null);
   const [payerWallet, setPayerWallet] = useState<string | null>(null);
   const [payment, setPayment] = useState<(SubmittedTransaction & { opensAccount: boolean }) | null>(null);
+  // Payments of this payout already on Stellar, so the payer doesn't pay it twice.
+  const [earlier, setEarlier] = useState<Earlier | null>(null);
+  const searches = useRef(0);
 
   const [step, setStep] = useState<Step>("idle");
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -134,11 +145,12 @@ export function PayoutFlow({
   const origin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => "");
 
   // When the element with focus goes away, focus moves to what replaced it.
-  const focusNext = useRef<"request" | "form" | "proof" | "result" | "payment" | null>(null);
+  const focusNext = useRef<"request" | "form" | "proof" | "result" | "earlier" | "payment" | null>(null);
   const requestHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
   const proofResult = useRef<HTMLDivElement>(null);
   const checkResult = useRef<HTMLDivElement>(null);
+  const earlierResult = useRef<HTMLDivElement>(null);
   const paymentResult = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const target = focusNext.current;
@@ -149,6 +161,7 @@ export function PayoutFlow({
       form: formHeading,
       proof: proofResult,
       result: checkResult,
+      earlier: earlierResult,
       payment: paymentResult,
     };
     targets[target].current?.focus();
@@ -252,6 +265,8 @@ export function PayoutFlow({
     setProofTx(null);
     setResult(null);
     setPayment(null);
+    searches.current += 1;
+    setEarlier(null);
     setProblem(null);
   }
 
@@ -304,7 +319,7 @@ export function PayoutFlow({
           );
         }
         focusNext.current = "proof";
-        setResult(await checkPayoutProof({ server, registryId, challenge: request }));
+        showCheck(request, await checkPayoutProof({ server, registryId, challenge: request }));
       } else {
         const signed = decodeSignature(await signer.signMessage(challengeMessage(request)));
         if (!signed) throw new Error("The wallet returned a signature this page can't read. Try another wallet.");
@@ -315,7 +330,7 @@ export function PayoutFlow({
         showInUrl(encodePayoutRequest(request), hex);
         focusNext.current = "proof";
         setSignature(hex);
-        setResult(await checkPayoutProof({ server, registryId, challenge: request, signature: hex }));
+        showCheck(request, await checkPayoutProof({ server, registryId, challenge: request, signature: hex }));
       }
     } catch (error) {
       if (error instanceof AccountMissingError) {
@@ -336,7 +351,7 @@ export function PayoutFlow({
       } else if (how === "onchain" && (await proofTime(server, registryId, request.owner, nonce).catch(() => null))) {
         // Another tab, or a retry, got the proof there first.
         focusNext.current = "proof";
-        setResult(await checkPayoutProof({ server, registryId, challenge: request }).catch(() => null));
+        showCheck(request, await checkPayoutProof({ server, registryId, challenge: request }).catch(() => null));
       } else {
         setProblem({ where: "prove", title: "The proof didn't go through", message: errorText(error) });
       }
@@ -360,13 +375,32 @@ export function PayoutFlow({
 
   // ---- The payer's side ----
 
+  /** Shows a check's verdict. A proof that checks out starts the search for earlier payments. */
+  function showCheck(challenge: OwnershipChallenge, checked: PayoutProofCheck | null) {
+    setResult(checked);
+    if (checked?.ok) void searchEarlier(challenge);
+  }
+
+  /** Looks on Stellar for payments of this payout. Only the latest search's answer shows. */
+  async function searchEarlier(challenge: OwnershipChallenge) {
+    const search = (searches.current += 1);
+    setEarlier({ status: "looking" });
+    let answer: Earlier;
+    try {
+      answer = { status: "done", found: await findEarlierPayouts({ horizonUrl, challenge }) };
+    } catch (error) {
+      answer = { status: "failed", message: errorText(error) };
+    }
+    if (search === searches.current) setEarlier(answer);
+  }
+
   async function check() {
     if (!request || busy) return;
     setProblem(null);
     setStep("checking");
     try {
       focusNext.current = "result";
-      setResult(await checkPayoutProof({ server, registryId, challenge: request, signature: signature ?? undefined }));
+      showCheck(request, await checkPayoutProof({ server, registryId, challenge: request, signature: signature ?? undefined }));
     } catch (error) {
       focusNext.current = null;
       setProblem({ where: "check", title: "Couldn't check the proof", message: errorText(error) });
@@ -416,6 +450,27 @@ export function PayoutFlow({
     }
     setStep("paying");
     try {
+      // Look again right before paying: a payment may have landed since the
+      // last look. Payments already shown stop nothing: the warning named
+      // them, and the button said "again". After a failed search, the button
+      // said "without the check".
+      if (earlier?.status !== "failed") {
+        const shown = new Set(earlier?.status === "done" ? earlier.found.payouts.map((p) => p.hash) : []);
+        searches.current += 1;
+        let latest: EarlierPayouts;
+        try {
+          latest = await findEarlierPayouts({ horizonUrl, challenge: request });
+        } catch (error) {
+          focusNext.current = "earlier";
+          setEarlier({ status: "failed", message: errorText(error) });
+          return;
+        }
+        setEarlier({ status: "done", found: latest });
+        if (latest.payouts.some((p) => !shown.has(p.hash))) {
+          focusNext.current = "earlier";
+          return;
+        }
+      }
       const { operation, opensAccount } = await payoutOperation(server, request);
       const sent = await sendSigned({
         server,
@@ -449,6 +504,7 @@ export function PayoutFlow({
   const otherThrowaway = request ? (throwaways.find((address) => address !== request.owner) ?? null) : null;
   const proved = result?.ok === true;
   const onchainProof = result?.ok === true && result.method === "onchain";
+  const paidBefore = earlier?.status === "done" && earlier.found.payouts.length > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -750,6 +806,21 @@ export function PayoutFlow({
                   </div>
                 ) : (
                   <>
+                    <div ref={earlierResult} tabIndex={-1} className="outline-hidden">
+                      {earlier && (
+                        <EarlierPayments
+                          earlier={earlier}
+                          amount={request.amount}
+                          payerWallet={payerWallet}
+                          onSearchAgain={() => {
+                            // The button goes away while it looks: focus moves to what replaces it.
+                            focusNext.current = "earlier";
+                            void searchEarlier(request);
+                          }}
+                          busy={busy}
+                        />
+                      )}
+                    </div>
                     <div className="flex flex-col gap-2">
                       <p className="text-sm font-medium">Pay from</p>
                       {payerWallet ? (
@@ -791,15 +862,22 @@ export function PayoutFlow({
                       </Alert>
                     )}
                     <div className="flex flex-wrap items-center gap-3">
-                      <Button onClick={pay} loading={step === "paying"} disabled={busy || !payerWallet}>
+                      <Button
+                        variant={paidBefore ? "secondary" : "primary"}
+                        onClick={pay}
+                        loading={step === "paying"}
+                        disabled={busy || !payerWallet || earlier?.status === "looking"}
+                      >
                         Pay {formatAssetAmount(request.amount, "XLM")}
+                        {paidBefore ? " again" : earlier?.status === "failed" ? " without the check" : ""}
                       </Button>
                       {step === "paying" && (
                         <span className="text-sm text-pretty text-muted-foreground">{announcement}</span>
                       )}
                     </div>
                     <p className="text-sm text-pretty text-muted-foreground">
-                      This page keeps no record of payments: paying again sends again.
+                      Right before paying, the page looks on Stellar again for a payment that carries this
+                      payout&apos;s ID.
                     </p>
                   </>
                 )}
@@ -852,10 +930,91 @@ function progressText(step: Step): string {
     case "checking":
       return "Checking the proof…";
     case "paying":
-      return "Sending the payment. This takes about 5 seconds…";
+      return "Looking for an earlier payment, then sending this one. This takes about 5 seconds…";
     case "idle":
       return "";
   }
+}
+
+/** The search for payments of this payout already on Stellar: looking, none, some, or failed. */
+function EarlierPayments({
+  earlier,
+  amount,
+  payerWallet,
+  onSearchAgain,
+  busy,
+}: {
+  earlier: Earlier;
+  amount: string;
+  payerWallet: string | null;
+  onSearchAgain: () => void;
+  busy: boolean;
+}) {
+  if (earlier.status === "looking") {
+    return (
+      <p role="status" className="text-sm text-pretty text-muted-foreground">
+        Looking on Stellar for an earlier payment of this payout…
+      </p>
+    );
+  }
+  if (earlier.status === "failed") {
+    return (
+      <Alert
+        title="Couldn't look for an earlier payment"
+        action={
+          <Button variant="secondary" onClick={onSearchAgain} disabled={busy}>
+            Look again
+          </Button>
+        }
+      >
+        {earlier.message} Look again before paying, or pay without the check.
+      </Alert>
+    );
+  }
+  const { payouts, complete } = earlier.found;
+  if (payouts.length === 0) {
+    return (
+      <div role="status" className="flex gap-2 text-sm">
+        <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+        <p className="text-pretty">
+          <span className="font-medium">Not paid yet.</span>{" "}
+          {complete
+            ? "No payment to the payee's wallet on Stellar carries this payout's ID."
+            : "None of the latest 1,000 payments to the payee's wallet on Stellar carries this payout's ID."}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <Alert
+      title={
+        payouts.length === 1
+          ? "This payout has a payment on Stellar already"
+          : `This payout has ${payouts.length} payments on Stellar already`
+      }
+    >
+      <ul className="mt-1 flex flex-col gap-3">
+        {payouts.map((payout) => (
+          <li key={payout.hash} className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-x-1.5">
+              {formatAssetAmount(payout.amount, "XLM")} on {formatDateTime(payout.at)}, from{" "}
+              {payout.from === payerWallet ? (
+                "the wallet you're paying from"
+              ) : (
+                <Address value={payout.from} label="paying wallet's address" />
+              )}
+              {payout.opensAccount && <span>, which opened the payee&apos;s wallet</span>}
+            </span>
+            <TxRef hash={payout.hash} label="Payment" />
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3">
+        {payouts.length === 1 ? "Its memo ID is" : "Each one's memo ID is"} this payout&apos;s ID. Paying again sends
+        another {formatAssetAmount(amount, "XLM")}.
+      </p>
+    </Alert>
+  );
 }
 
 function CheckResult({ result }: { result: PayoutProofCheck }) {
