@@ -29,11 +29,13 @@
 //   On Stellar:  a payer asks a new payee wallet to prove control before it
 //                pays 25 XLM. The payee sends prove_control from its own
 //                account; the payer finds the proof from the request alone,
-//                then pays with the payout ID as the memo ID. The proof
-//                doesn't count for another request.
+//                finds no earlier payment of the payout on Horizon, then pays
+//                with the payout ID as the memo ID; its next look finds that
+//                payment, so it won't pay twice. The proof doesn't count for
+//                another request.
 //   Message:     a wallet not on testnet yet proves with a signed message, a
 //                stranger's signature doesn't count, and the payment opens
-//                the wallet's account.
+//                the wallet's account; the payer's next look finds it.
 //
 // Usage: npm run e2e [-- http://localhost:3000]
 
@@ -62,6 +64,7 @@ import {
   createPayoutRequest,
   decodePayoutRequest,
   encodePayoutRequest,
+  findEarlierPayouts,
   payoutMemo,
   payoutOperation,
   proveControlOperation,
@@ -471,6 +474,18 @@ function keySigner(keypair: Keypair, networkPassphrase: string) {
   };
 }
 
+/**
+ * The earlier payments of a payout on Horizon, which lists a payment a few
+ * seconds after it lands: asks again until it lists `count`, for up to 30 seconds.
+ */
+async function earlierPayouts(challenge: OwnershipChallenge, count: number) {
+  for (let attempt = 1; ; attempt++) {
+    const found = await findEarlierPayouts({ horizonUrl: testnet.horizonUrl, challenge });
+    if (found.payouts.length >= count || attempt === 15) return found;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
 async function story3(config: Config, registry: RegistryClient) {
   const { registryId, networkPassphrase } = config;
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -508,6 +523,8 @@ async function story3(config: Config, registry: RegistryClient) {
   const other = await checkPayoutProof({ server, registryId, challenge: { ...request, amount: "26" } });
   check(!other.ok && other.reason === "no_proof", "the proof doesn't count for another request");
 
+  const unpaid = await findEarlierPayouts({ horizonUrl: testnet.horizonUrl, challenge: request });
+  check(unpaid.complete && unpaid.payouts.length === 0, "the payer finds no earlier payment of this payout on Horizon");
   const { operation, opensAccount } = await payoutOperation(server, request);
   check(!opensAccount, "the payee's account is on testnet, so the payout is a plain payment");
   const paid = await sendSigned({
@@ -527,6 +544,17 @@ async function story3(config: Config, registry: RegistryClient) {
     "the payer paid 25 XLM to the payee",
   );
   check(paidOnChain.memoId === request.transfer_id, "the payment's memo ID is the payout ID");
+  const repeat = await earlierPayouts(request, 1);
+  check(
+    repeat.payouts.length === 1 &&
+      repeat.payouts[0]?.hash === paid.hash &&
+      repeat.payouts[0].from === payer.publicKey() &&
+      stroops(repeat.payouts[0].amount) === stroops("25"),
+    "the payer's next look finds this payment, so it won't pay twice",
+  );
+  const next = createPayoutRequest({ payer: "demo_prize_fund", owner: payee.publicKey(), amount: "25", expiresAt });
+  const nextFound = await findEarlierPayouts({ horizonUrl: testnet.horizonUrl, challenge: next });
+  check(nextFound.payouts.length === 0, "another payout to the same wallet, with its own ID, finds none");
 
   console.log("\nStory 3, signed message: a wallet not on testnet yet proves control for 5 XLM");
   const newcomer = Keypair.random();
@@ -552,6 +580,11 @@ async function story3(config: Config, registry: RegistryClient) {
     sign: keySigner(payer, networkPassphrase),
   });
   check(await accountExists(server, newcomer.publicKey()), "the payment opened the payee's account with 5 XLM");
+  const openedFound = await earlierPayouts(offChain, 1);
+  check(
+    openedFound.payouts.length === 1 && openedFound.payouts[0]?.hash === opened.hash && openedFound.payouts[0].opensAccount,
+    "the payer's next look finds the payment that opened the account",
+  );
 
   return {
     onchain: { payer: payer.publicKey(), payee: payee.publicKey(), payoutId: request.transfer_id, proofTx: proof.hash, paymentTx: paid.hash },

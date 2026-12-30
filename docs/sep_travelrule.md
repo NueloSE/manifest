@@ -7,7 +7,7 @@ Author: NueloSE <@NueloSE>
 Status: Draft
 Created: 2026-12-30
 Updated: 2026-12-30
-Version: 0.0.2
+Version: 0.0.3
 Discussion: Not opened yet
 ```
 
@@ -452,6 +452,10 @@ MAY ask a payee for a proof the same way:
 - With method 1, the payee returns the signature, and the payer verifies it as
   above, before `expires_at`.
 - The payment SHOULD carry the payout ID as its `MEMO_ID`.
+- Before it pays, the payer SHOULD look for a payment to the owner that
+  already carries the payout ID, so as not to pay twice. A payer that keeps no
+  records finds it on the ledger: Horizon lists an account's payments with
+  their memos.
 
 The reference implementation does this for `G...` accounts and payouts in XLM,
 in its payouts page and in the third story of its end-to-end run.
@@ -864,7 +868,7 @@ payment.
 - `contracts/passkey-wallet`: a contract account that one passkey controls,
   which proves control through its `__check_auth`, with 13 tests.
 - `packages/sdk`: a TypeScript library for challenges, both proof methods,
-  proofs for other payers, records, sealing and discovery, with 187 tests.
+  proofs for other payers, records, sealing and discovery, with 191 tests.
 - `apps/web`: two demo VASPs, Exchange A in Spain and Exchange B in Brazil,
   each with its endpoint and `stellar.toml`, with 143 tests, a guided demo, and
   a payouts page where anyone asks a payee for a proof.
@@ -1153,5 +1157,7 @@ back the record and salt, and so the payload hash of vector 3.
 
 ## Changelog
 
+- `v0.0.3`: Proofs for other payers: look for an earlier payment of the payout
+  before paying.
 - `v0.0.2`: Proofs for other payers, such as payouts; open question 12.
 - `v0.0.1`: Initial draft.
