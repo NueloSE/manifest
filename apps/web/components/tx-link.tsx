@@ -12,7 +12,7 @@ export function TxLink({ hash, children }: { hash: string; children: ReactNode }
       target="_blank"
       rel="noreferrer"
       title={hash}
-      className={`-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 text-sm font-medium underline decoration-input underline-offset-4 hover:decoration-foreground ${focusRing}`}
+      className={`-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 text-sm font-medium underline decoration-accent/45 decoration-[1.5px] underline-offset-4 transition-colors duration-150 ease-out-quart hover:text-accent hover:decoration-accent motion-reduce:transition-none ${focusRing}`}
     >
       {children}
       <ExternalLink aria-hidden className="size-3.5 shrink-0" />

@@ -22,9 +22,9 @@ export function Alert({
   return (
     <div
       role={error ? "alert" : "status"}
-      className={`flex gap-3 rounded-lg border bg-card p-4 ${error ? "border-destructive/60" : "border-border"}`}
+      className={`flex gap-3 rounded-md border border-l-4 p-4 ${error ? "border-destructive/50 border-l-destructive bg-destructive/5" : "border-border border-l-accent bg-card"}`}
     >
-      <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${error ? "text-destructive" : "text-muted-foreground"}`} />
+      <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${error ? "text-destructive" : "text-accent"}`} />
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-sm font-medium">{title}</p>
         {children && <div className="text-sm text-pretty break-words text-muted-foreground">{children}</div>}

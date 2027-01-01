@@ -385,7 +385,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
       {withdrawal === null ? (
         <section aria-labelledby="start-heading" className={CARD}>
           <div className="flex flex-col gap-1">
-            <h2 id="start-heading" ref={startHeading} tabIndex={-1} className="text-lg font-semibold outline-hidden">
+            <h2 id="start-heading" ref={startHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
               New withdrawal
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">
@@ -588,7 +588,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                   id="summary-heading"
                   ref={summaryHeading}
                   tabIndex={-1}
-                  className="text-lg font-semibold outline-hidden"
+                  className="font-display text-2xl leading-tight text-balance outline-hidden"
                 >
                   Withdrawal of {formatEuros(withdrawal.amount)}
                 </h2>
@@ -657,7 +657,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
           {withdrawal.proofRequired && (
             <section aria-labelledby="proof-heading" className={CARD}>
               <div className="flex flex-col gap-1">
-                <h2 id="proof-heading" className="text-lg font-semibold">
+                <h2 id="proof-heading" className="font-display text-2xl leading-tight text-balance">
                   Prove this wallet is yours
                 </h2>
                 <p className="text-sm text-pretty text-muted-foreground">
@@ -751,7 +751,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
 
           {withdrawal.status !== "waiting_for_proof" && (
             <section aria-labelledby="payment-heading" className={CARD}>
-              <h2 id="payment-heading" className="text-lg font-semibold">
+              <h2 id="payment-heading" className="font-display text-2xl leading-tight text-balance">
                 Payment
               </h2>
               {withdrawal.payment ? (
@@ -871,14 +871,14 @@ function RadioCard({
   children: ReactNode;
 }) {
   return (
-    <label className="flex cursor-pointer gap-3 rounded-lg border border-input bg-card p-4 transition-colors motion-reduce:transition-none hover:bg-muted/60 has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
+    <label className="flex cursor-pointer gap-3 rounded-md border border-input bg-card p-4 transition-colors duration-150 ease-out-quart motion-reduce:transition-none hover:bg-muted/60 has-checked:border-accent has-checked:bg-accent/5 has-checked:ring-1 has-checked:ring-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
       <input
         type="radio"
         name={name}
         checked={checked}
         disabled={disabled}
         onChange={onChange}
-        className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-hidden"
+        className="mt-0.5 size-4 shrink-0 accent-accent focus-visible:outline-hidden"
       />
       <span className="flex flex-col gap-1">
         <span className="text-sm font-medium">{title}</span>
@@ -890,8 +890,8 @@ function RadioCard({
 
 function Detail({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt className="shrink-0 text-muted-foreground sm:w-28">{term}</dt>
+    <div className="flex flex-col gap-0.5 border-b border-dashed border-border pb-3 sm:flex-row sm:items-center sm:gap-4">
+      <dt className="label-caps shrink-0 text-muted-foreground sm:w-28">{term}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
   );
@@ -917,17 +917,17 @@ function ChallengeDetails({
   // UTC, so the server and the browser render the same text.
   const expires = `${new Date(challenge.expires_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <details className="group rounded-lg border border-border">
+    <details className="group rounded-md border border-border bg-background/60">
       <summary
         className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden ${focusRing}`}
       >
         <ChevronRight
           aria-hidden
-          className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-quart group-open:rotate-90 motion-reduce:transition-none"
         />
         What the wallet signs
       </summary>
-      <div className="flex flex-col gap-3 border-t border-border px-4 py-4 text-sm">
+      <div className="flex flex-col gap-3 border-t border-dashed border-border px-4 py-4 text-sm">
         <dl className="flex flex-col gap-2">
           <Detail term="Exchange">
             <span className="font-mono">{challenge.exchange}</span>

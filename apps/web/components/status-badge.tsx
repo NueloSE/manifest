@@ -6,18 +6,20 @@ import { STATUS_LABELS, type WithdrawalStatus } from "@/lib/withdrawal";
 export type Tone = "waiting" | "neutral" | "done" | "failed";
 
 // Each tone pairs its color with an icon, so a status never depends on color alone.
+// A status reads like a rubber stamp on the paperwork: boxed capitals in the
+// typewriter face, in the color of its meaning.
 const TONES: Record<Tone, { className: string; Icon: LucideIcon }> = {
-  waiting: { className: "border-warning/60 text-warning", Icon: Clock },
+  waiting: { className: "border-warning text-warning", Icon: Clock },
   neutral: { className: "border-input text-muted-foreground", Icon: Minus },
-  done: { className: "border-success/60 text-success", Icon: Check },
-  failed: { className: "border-destructive/60 text-destructive", Icon: X },
+  done: { className: "border-success text-success", Icon: Check },
+  failed: { className: "border-destructive text-destructive", Icon: X },
 };
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   const { className, Icon } = TONES[tone];
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium ${className}`}
+      className={`label-caps inline-flex shrink-0 items-center gap-1 rounded-sm border-2 bg-card px-2 py-0.5 ${className}`}
     >
       <Icon aria-hidden className="size-3.5" />
       <span className="sr-only">Status: </span>

@@ -15,25 +15,25 @@ export function ExchangeIdentity({
   tomlPath: string;
 }) {
   return (
-    <dl className="grid gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-4 text-sm shadow-xs sm:grid-cols-3 sm:p-5">
+    <dl className="grid gap-x-6 gap-y-3 rounded-lg border border-border bg-card p-4 text-sm sm:grid-cols-3 sm:divide-x sm:divide-dashed sm:divide-border sm:p-5 sm:[&>div:not(:first-child)]:pl-6">
       <div className="flex flex-col gap-0.5">
-        <dt className="text-muted-foreground">Registry ID</dt>
+        <dt className="label-caps text-muted-foreground">Registry ID</dt>
         <dd className="flex min-h-10 items-center font-mono">{id}</dd>
       </div>
       <div className="flex flex-col gap-0.5">
-        <dt className="text-muted-foreground">Stellar account</dt>
+        <dt className="label-caps text-muted-foreground">Stellar account</dt>
         <dd className="flex min-h-10 items-center">
           <Address value={account} label={`${name}'s account`} />
         </dd>
       </div>
       <div className="flex flex-col gap-0.5">
-        <dt className="text-muted-foreground">Travel Rule details</dt>
+        <dt className="label-caps text-muted-foreground">Travel Rule details</dt>
         <dd>
           <a
             href={tomlPath}
             target="_blank"
             rel="noreferrer"
-            className={`-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 font-mono underline decoration-input underline-offset-4 hover:decoration-foreground ${focusRing}`}
+            className={`-mx-1 inline-flex min-h-10 items-center gap-1 rounded-sm px-1 font-mono underline decoration-accent/45 decoration-[1.5px] underline-offset-4 transition-colors duration-150 ease-out-quart hover:text-accent hover:decoration-accent motion-reduce:transition-none ${focusRing}`}
           >
             stellar.toml
             <ExternalLink aria-hidden className="size-3.5 shrink-0" />

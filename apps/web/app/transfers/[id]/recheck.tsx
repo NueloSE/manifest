@@ -21,9 +21,9 @@ type Run =
 
 // Each result pairs its color with an icon and a word, so it never depends on color alone.
 const RESULTS: Record<CheckStatus, { label: string; className: string; Icon: LucideIcon }> = {
-  pass: { label: "Passed", className: "border-success/60 text-success", Icon: Check },
-  fail: { label: "Didn't pass", className: "border-destructive/60 text-destructive", Icon: X },
-  unknown: { label: "Couldn't check", className: "border-input text-muted-foreground", Icon: CircleHelp },
+  pass: { label: "Passed", className: "border-success bg-success text-background", Icon: Check },
+  fail: { label: "Didn't pass", className: "border-destructive bg-destructive text-background", Icon: X },
+  unknown: { label: "Couldn't check", className: "border-dashed border-input bg-card text-muted-foreground", Icon: CircleHelp },
 };
 
 export function Recheck({ subject, config }: { subject: RecheckSubject; config: BrowserRecheckConfig }) {
@@ -45,7 +45,7 @@ export function Recheck({ subject, config }: { subject: RecheckSubject; config: 
   return (
     <section aria-labelledby="recheck-heading" className={CARD}>
       <div className="flex flex-col gap-2">
-        <h2 id="recheck-heading" className="text-lg font-semibold">
+        <h2 id="recheck-heading" className="font-display text-2xl leading-tight text-balance">
           Re-check against Stellar
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">
@@ -89,11 +89,11 @@ function CheckItem({ check }: { check: CheckResult }) {
     <li className="flex gap-3">
       <span
         aria-hidden
-        className={`flex size-8 shrink-0 items-center justify-center rounded-full border bg-card ${className}`}
+        className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-sm border-[1.5px] ${className}`}
       >
-        <Icon className="size-4" />
+        <Icon strokeWidth={check.status === "unknown" ? 2 : 2.75} className="size-4" />
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1">
         <p className="text-sm font-medium text-pretty">
           <span className="sr-only">{label}: </span>
           {check.title}

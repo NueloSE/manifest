@@ -5,17 +5,19 @@ import type { ComponentProps } from "react";
 export const focusRing =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
+// Primary is the ink stamp: one per step. Secondary is a ruled box on paper.
 const VARIANTS = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary/85 disabled:hover:bg-primary",
-  secondary: "border border-input bg-card text-foreground hover:bg-muted disabled:hover:bg-card",
-  ghost: "text-foreground hover:bg-muted disabled:hover:bg-transparent",
+  primary:
+    "bg-primary text-primary-foreground shadow-[inset_0_-2px_0_0_rgb(0_0_0/0.18)] hover:bg-primary/88 disabled:hover:bg-primary",
+  secondary: "border border-input bg-card text-foreground hover:border-foreground/60 hover:bg-muted disabled:hover:border-input disabled:hover:bg-card",
+  ghost: "text-foreground underline decoration-transparent underline-offset-4 hover:bg-muted hover:decoration-input disabled:hover:bg-transparent",
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANTS;
 
 /** A button's classes, for a link that should look like one. */
 export function buttonClass(variant: ButtonVariant = "primary", className = ""): string {
-  return `inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-60 ${focusRing} ${VARIANTS[variant]} ${className}`;
+  return `inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-[background-color,border-color,text-decoration-color,transform] duration-150 ease-out-quart enabled:active:translate-y-px motion-reduce:transition-none motion-reduce:enabled:active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing} ${VARIANTS[variant]} ${className}`;
 }
 
 export function Button({

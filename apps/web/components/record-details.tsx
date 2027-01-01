@@ -164,7 +164,7 @@ function Party({ title, person, accounts }: { title: string; person: Person | un
 function Field({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-muted-foreground">{term}</dt>
+      <dt className="label-caps text-muted-foreground">{term}</dt>
       <dd className="min-w-0 text-pretty break-words">{children}</dd>
     </div>
   );

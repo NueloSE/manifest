@@ -6,7 +6,7 @@ import { truncateMiddle } from "@/lib/format";
 import { explorerUrl } from "@/lib/withdrawal";
 import { focusRing } from "./button";
 
-const ICON_BUTTON = `-my-2 inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground ${focusRing}`;
+const ICON_BUTTON = `-my-2 inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 ease-out-quart motion-reduce:transition-none hover:bg-muted hover:text-foreground ${focusRing}`;
 
 /**
  * A Stellar address, shortened, with the full value on hover, a copy button
@@ -41,7 +41,7 @@ export function Address({
 
   return (
     <span className="inline-flex max-w-full items-center gap-0.5">
-      <span className="font-mono text-sm" title={value}>
+      <span className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm" title={value}>
         {truncateMiddle(value, 4)}
       </span>
       <button type="button" onClick={copy} aria-label={`Copy ${label}`} className={ICON_BUTTON}>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { Alert } from "@/components/alert";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { SetupNeeded } from "@/components/setup-needed";
 import { publicConfig } from "@/lib/server/public-config";
 import { GuidedDemo } from "./guided-demo";
@@ -15,19 +15,24 @@ export const metadata: Metadata = {
 
 export default function DemoPage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="Guided demo" note="Demo money and made-up people only.">
-        <p>
-          Ana lives in Spain and has an account at Exchange A. First she withdraws euros to a wallet of her own. Then
-          she sends money to her brother Lucas, whose account is at Exchange B in Brazil. The Travel Rule applies to
-          both, and here both run on Stellar testnet, one step at a time.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="Both stories · About a minute"
+      title="Guided demo"
+      note="Demo money and made-up people only."
+      intro={
+        <>
+          <p>
+            Ana lives in Spain and has an account at Exchange A. First she withdraws euros to a wallet of her own. Then
+            she sends money to her brother Lucas, whose account is at Exchange B in Brazil. The Travel Rule applies to
+            both, and here both run on Stellar testnet, one step at a time.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<DemoSkeleton />}>
         <Demo />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -55,17 +60,17 @@ function DemoSkeleton() {
       <p role="status" className="sr-only">
         Loading the guided demo…
       </p>
-      <div aria-hidden className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+      <div aria-hidden className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
         <div className="h-6 w-52 rounded-md bg-muted motion-safe:animate-pulse" />
         <div className="h-10 w-full rounded-md bg-muted motion-safe:animate-pulse" />
         <div className="h-10 w-48 rounded-md bg-muted motion-safe:animate-pulse" />
       </div>
       {[0, 1].map((card) => (
-        <div key={card} aria-hidden className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+        <div key={card} aria-hidden className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
           <div className="h-6 w-72 max-w-full rounded-md bg-muted motion-safe:animate-pulse" />
           {[0, 1, 2, 3, 4].map((row) => (
             <div key={row} className="flex gap-3">
-              <div className="size-8 shrink-0 rounded-full bg-muted motion-safe:animate-pulse" />
+              <div className="size-7 shrink-0 rounded-sm bg-muted motion-safe:animate-pulse" />
               <div className="h-8 flex-1 rounded-md bg-muted motion-safe:animate-pulse" />
             </div>
           ))}

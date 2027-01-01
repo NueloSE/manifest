@@ -100,11 +100,11 @@ export function ExchangeAConsole({
       />
 
       <section aria-labelledby="transfers-heading" className="flex flex-col gap-4">
-        <h2 id="transfers-heading" className="text-lg font-semibold">
+        <h2 id="transfers-heading" className="font-display text-2xl leading-tight text-balance">
           Transfers
         </h2>
         {transfers.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border p-5 text-sm text-pretty text-muted-foreground sm:p-6">
+          <p className="rounded-lg border border-dashed border-border p-5 text-sm text-pretty text-muted-foreground sm:p-6">
             No transfers yet. Prepare one above, and it shows up here with each step.
           </p>
         ) : (
@@ -183,7 +183,7 @@ function NewTransfer({
   return (
     <section aria-labelledby="new-heading" className={CARD}>
       <div className="flex flex-col gap-1">
-        <h2 id="new-heading" className="text-lg font-semibold">
+        <h2 id="new-heading" className="font-display text-2xl leading-tight text-balance">
           New transfer
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">
@@ -436,7 +436,7 @@ function TransferCard({
     <article aria-labelledby={`transfer-${id}`} className={CARD}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={`transfer-${id}`} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-hidden">
+          <h3 id={`transfer-${id}`} ref={heading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
             {formatEuros(transfer.amount)} to {names.beneficiary} at {receiver}
           </h3>
           <p className="text-sm text-pretty text-muted-foreground">

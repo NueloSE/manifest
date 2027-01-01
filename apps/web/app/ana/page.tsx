@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { SetupNeeded } from "@/components/setup-needed";
 import { formatWholeEuros } from "@/lib/format";
 import { ApiError, transferIdFrom } from "@/lib/server/http";
@@ -19,19 +19,23 @@ export const metadata: Metadata = {
 
 export default function AnaPage({ searchParams }: PageProps<"/ana">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="Withdraw to your own wallet">
-        <p>
-          Ana is withdrawing euros from Exchange A to a wallet she holds herself. Under EU rules, a withdrawal above{" "}
-          {formatWholeEuros(PROOF_THRESHOLD_EUR)} to a self-hosted wallet needs proof that she controls it. With
-          Manifest, that proof is one signature.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="Story 1 · Self-hosted withdrawal"
+      title="Withdraw to your own wallet"
+      intro={
+        <>
+          <p>
+            Ana is withdrawing euros from Exchange A to a wallet she holds herself. Under EU rules, a withdrawal above{" "}
+            {formatWholeEuros(PROOF_THRESHOLD_EUR)} to a self-hosted wallet needs proof that she controls it. With
+            Manifest, that proof is one signature.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<FlowSkeleton />}>
         <Flow searchParams={searchParams} />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -59,7 +63,7 @@ async function resume(transfer: string | string[] | undefined): Promise<Resume> 
 /** Shaped like the form it stands in for, so nothing jumps when the form arrives. */
 function FlowSkeleton() {
   return (
-    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+    <div className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
       <p role="status" className="sr-only">
         Loading the withdrawal form…
       </p>

@@ -8,7 +8,7 @@ import { buttonClass } from "@/components/button";
 import { CARD } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { Fact, Facts } from "@/components/facts";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { SetupNeeded } from "@/components/setup-needed";
 import { StatusBadge, TransferStatusBadge } from "@/components/status-badge";
@@ -33,18 +33,23 @@ export const metadata: Metadata = {
 
 export default function TimelinePage({ params }: PageProps<"/transfers/[id]">) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="Transfer timeline" note="Demo money and made-up people only.">
-        <p>
-          Every step of one transfer: who took it, when, and what it left on Stellar. Then re-check it: your browser
-          asks Stellar directly, without going through this app.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="One transfer · Re-checked on Stellar"
+      title="Transfer timeline"
+      note="Demo money and made-up people only."
+      intro={
+        <>
+          <p>
+            Every step of one transfer: who took it, when, and what it left on Stellar. Then re-check it: your browser
+            asks Stellar directly, without going through this app.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<TimelineSkeleton />}>
         <Timeline params={params} />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -67,7 +72,7 @@ async function Timeline({ params }: { params: Promise<{ id: string }> }) {
       <Summary subject={subject} demoWallet={config.demoWallet?.address ?? null} />
 
       <section aria-labelledby="steps-heading" className={CARD}>
-        <h2 id="steps-heading" className="text-lg font-semibold">
+        <h2 id="steps-heading" className="font-display text-2xl leading-tight text-balance">
           Every step
         </h2>
         <StepList>
@@ -161,10 +166,10 @@ function Summary({ subject, demoWallet }: { subject: TimelineSubject; demoWallet
 
 function SummaryHeading({ kind, amount, children }: { kind: string; amount: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <p className="text-sm text-muted-foreground">{kind}</p>
+    <div className="flex flex-col gap-2">
+      <p className="label-caps text-accent">{kind}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id="summary-heading" className="text-2xl font-semibold tabular-nums">
+        <h2 id="summary-heading" className="font-display text-4xl leading-none tabular-nums">
           {formatEuros(amount)}
         </h2>
         {children}
@@ -235,9 +240,9 @@ function Details({ subject }: { subject: TimelineSubject }) {
             goes on-chain, so nobody can confirm a guess about the record from the hash alone.
           </p>
           <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[8rem_1fr]">
-            <dt className="text-muted-foreground">Hash</dt>
+            <dt className="label-caps pt-0.5 text-muted-foreground">Hash</dt>
             <dd className="font-mono break-all">{t.sealed.payloadHash}</dd>
-            <dt className="text-muted-foreground">Salt</dt>
+            <dt className="label-caps pt-0.5 text-muted-foreground">Salt</dt>
             <dd className="font-mono break-all">{t.sealed.salt}</dd>
           </dl>
         </Disclosure>
@@ -272,12 +277,12 @@ function TimelineSkeleton() {
       <p role="status" className="sr-only">
         Loading the timeline…
       </p>
-      <div aria-hidden className="h-40 rounded-xl border border-border bg-card shadow-xs" />
-      <div aria-hidden className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+      <div aria-hidden className="h-40 rounded-lg border border-border bg-card" />
+      <div aria-hidden className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
         <div className="h-6 w-32 rounded-md bg-muted motion-safe:animate-pulse" />
         {[0, 1, 2, 3].map((row) => (
           <div key={row} className="flex gap-3">
-            <div className="size-8 shrink-0 rounded-full bg-muted motion-safe:animate-pulse" />
+            <div className="size-7 shrink-0 rounded-sm bg-muted motion-safe:animate-pulse" />
             <div className="h-12 flex-1 rounded-md bg-muted motion-safe:animate-pulse" />
           </div>
         ))}

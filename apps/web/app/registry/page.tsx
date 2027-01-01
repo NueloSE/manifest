@@ -7,7 +7,7 @@ import { Alert } from "@/components/alert";
 import { CARD } from "@/components/card";
 import { Fact, Facts } from "@/components/facts";
 import { SetupNeeded } from "@/components/setup-needed";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { Badge } from "@/components/status-badge";
 import { ExternalTextLink } from "@/components/text-link";
 import { VERIFY_BUILD_URL } from "@/lib/project";
@@ -25,21 +25,26 @@ export const metadata: Metadata = {
 
 export default function RegistryPage({ searchParams }: PageProps<"/registry">) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="The registry" note="Read from Stellar testnet each time the page loads.">
-        <p>
-          One contract that exchanges read before they send: which exchange holds an address, where each exchange
-          publishes its Travel Rule details, and each transfer&apos;s salted hash and answer. It holds no personal data.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="On Stellar · The Soroban contract"
+      title="The registry"
+      note="Read from Stellar testnet each time the page loads."
+      intro={
+        <>
+          <p>
+            One contract that exchanges read before they send: which exchange holds an address, where each exchange
+            publishes its Travel Rule details, and each transfer&apos;s salted hash and answer. It holds no personal data.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<RegistrySkeleton />}>
         <Registry />
       </Suspense>
 
       <section aria-labelledby="lookup-heading" className={CARD}>
         <div className="flex flex-col gap-2">
-          <h2 id="lookup-heading" className="text-lg font-semibold">
+          <h2 id="lookup-heading" className="font-display text-2xl leading-tight text-balance">
             Who holds an address?
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">
@@ -57,7 +62,7 @@ export default function RegistryPage({ searchParams }: PageProps<"/registry">) {
           </Suspense>
         </div>
       </section>
-    </main>
+    </PageShell>
   );
 }
 
@@ -91,7 +96,7 @@ async function Registry() {
   return (
     <>
       <section aria-labelledby="contract-heading" className={CARD}>
-        <h2 id="contract-heading" className="text-lg font-semibold">
+        <h2 id="contract-heading" className="font-display text-2xl leading-tight text-balance">
           The contract
         </h2>
         <Facts>
@@ -136,7 +141,7 @@ async function Registry() {
 
       <section aria-labelledby="exchanges-heading" className={CARD}>
         <div className="flex flex-col gap-2">
-          <h2 id="exchanges-heading" className="text-lg font-semibold">
+          <h2 id="exchanges-heading" className="font-display text-2xl leading-tight text-balance">
             Exchanges
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">
@@ -372,7 +377,7 @@ function RegistrySkeleton() {
         <div
           key={card}
           aria-hidden
-          className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6"
+          className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6"
         >
           <div className="h-6 w-36 rounded-md bg-muted motion-safe:animate-pulse" />
           {Array.from({ length: rows }, (_, row) => (

@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ExchangeIdentity } from "@/components/exchange-identity";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { SetupNeeded } from "@/components/setup-needed";
 import { serverConfig } from "@/lib/server/config";
 import { publicConfig } from "@/lib/server/public-config";
@@ -19,22 +19,27 @@ export const metadata: Metadata = {
 
 export default function ExchangeAPage() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="Exchange A console" note="Demo money and made-up people only.">
-        <p>
-          Exchange A, in Spain, sends Ana&apos;s euros to her brother Lucas, a customer of Exchange B in Brazil.
-          Before it pays, Exchange B must have the Travel Rule record: who sends, who receives, and how much.
-        </p>
-        <p>
-          The record goes straight to Exchange B, sealed so only Exchange B can read it. Stellar gets a salted hash
-          of it and Exchange B&apos;s answer, nothing more.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="Story 2 · The sending exchange"
+      title="Exchange A console"
+      note="Demo money and made-up people only."
+      intro={
+        <>
+          <p>
+            Exchange A, in Spain, sends Ana&apos;s euros to her brother Lucas, a customer of Exchange B in Brazil.
+            Before it pays, Exchange B must have the Travel Rule record: who sends, who receives, and how much.
+          </p>
+          <p>
+            The record goes straight to Exchange B, sealed so only Exchange B can read it. Stellar gets a salted hash
+            of it and Exchange B&apos;s answer, nothing more.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<ConsoleSkeleton />}>
         <Console />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -80,10 +85,10 @@ function ConsoleSkeleton() {
       <p role="status" className="sr-only">
         Loading Exchange A&apos;s console…
       </p>
-      <div aria-hidden className="h-24 rounded-xl border border-border bg-card shadow-xs" />
+      <div aria-hidden className="h-24 rounded-lg border border-border bg-card" />
       <div
         aria-hidden
-        className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6"
+        className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6"
       >
         <div className="flex flex-col gap-2">
           <div className="h-6 w-36 rounded-md bg-muted motion-safe:animate-pulse" />

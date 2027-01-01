@@ -81,7 +81,7 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
         {announcement}
       </p>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="inbox-heading" className="text-lg font-semibold">
+        <h2 id="inbox-heading" className="font-display text-2xl leading-tight text-balance">
           Records received
         </h2>
         <p className="text-sm text-muted-foreground">This page checks for new records on its own.</p>
@@ -94,7 +94,7 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
       )}
 
       {entries.length === 0 ? (
-        <div className="flex flex-col items-start gap-2 rounded-xl border border-dashed border-border p-5 sm:p-6">
+        <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border p-5 sm:p-6">
           <p className="text-sm font-medium">No records yet</p>
           <p className="text-sm text-pretty text-muted-foreground">
             When Exchange A sends a transfer to one of Exchange B&apos;s customers, its Travel Rule record arrives here
@@ -183,7 +183,7 @@ function InboxCard({
     <article aria-labelledby={`record-${transferId}`} className={CARD}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={`record-${transferId}`} className="text-lg font-semibold">
+          <h3 id={`record-${transferId}`} className="font-display text-2xl leading-tight text-balance">
             {amount} for {names.beneficiary}
           </h3>
           <p className="text-sm text-pretty text-muted-foreground">

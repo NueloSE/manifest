@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { bytesToHex, decodePayoutRequest, decodeSignature } from "@manifest/sdk";
-import { PageHeader } from "@/components/page-header";
+import { PageShell } from "@/components/page-header";
 import { SetupNeeded } from "@/components/setup-needed";
 import { publicConfig } from "@/lib/server/public-config";
 import { stellarConfig } from "@/lib/stellar";
@@ -16,23 +16,27 @@ export const metadata: Metadata = {
 
 export default function PayoutsPage({ searchParams }: PageProps<"/payouts">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16">
-      <PageHeader title="Prove a wallet before a payout">
-        <p>
-          Exchanges aren&apos;t the only ones who must pay the right wallet. A prize fund, a payroll or a grant program
-          can ask the payee to prove the wallet is theirs before it pays, instead of sending a small test payment
-          first.
-        </p>
-        <p>
-          The request is a link. The payee proves with one signature, on Stellar or as a signed message, and the payer
-          checks it from the link alone. No sign-up and no exchange: the browser talks to Stellar directly.
-        </p>
-      </PageHeader>
-
+    <PageShell
+      kicker="Story 3 · Proof before a payout"
+      title="Prove a wallet before a payout"
+      intro={
+        <>
+          <p>
+            Exchanges aren&apos;t the only ones who must pay the right wallet. A prize fund, a payroll or a grant program
+            can ask the payee to prove the wallet is theirs before it pays, instead of sending a small test payment
+            first.
+          </p>
+          <p>
+            The request is a link. The payee proves with one signature, on Stellar or as a signed message, and the payer
+            checks it from the link alone. No sign-up and no exchange: the browser talks to Stellar directly.
+          </p>
+        </>
+      }
+    >
       <Suspense fallback={<FlowSkeleton />}>
         <Flow searchParams={searchParams} />
       </Suspense>
-    </main>
+    </PageShell>
   );
 }
 
@@ -72,7 +76,7 @@ function open(request: string | string[] | undefined, signature: string | string
 
 function FlowSkeleton() {
   return (
-    <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs sm:p-6">
+    <div className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 sm:p-6">
       <p role="status" className="sr-only">
         Loading the payout request…
       </p>

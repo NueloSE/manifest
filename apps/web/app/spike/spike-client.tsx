@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/button";
+import { CARD, SHEET_TITLE } from "@/components/card";
 import { errorText, loadKit } from "@/lib/wallet";
 
 type CheckId = "message" | "legacy" | "v2";
@@ -110,23 +112,19 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-        <h2 className="font-medium">1. Connect a wallet</h2>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Use a testnet account. Varial is the wallet under test; any wallet in the list works.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={connect}
-            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-          >
-            {address ? "Switch wallet" : "Connect wallet"}
-          </button>
-          {address && <code className="break-all text-xs text-zinc-600 dark:text-zinc-400">{address}</code>}
+      <section className={CARD}>
+        <div className="flex flex-col gap-1">
+          <h2 className={SHEET_TITLE}>1. Connect a wallet</h2>
+          <p className="text-sm text-pretty text-muted-foreground">
+            Use a testnet account. Varial is the wallet under test; any wallet in the list works.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={connect}>{address ? "Switch wallet" : "Connect wallet"}</Button>
+          {address && <code className="font-mono text-xs break-all text-muted-foreground">{address}</code>}
         </div>
         {connectError && (
-          <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-destructive">
             {connectError}
           </p>
         )}
@@ -135,32 +133,34 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
       {CHECKS.map(({ id, title, description }, i) => {
         const state = checks[id];
         return (
-          <section key={id} className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800">
-            <h2 className="font-medium">
-              {i + 2}. {title}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{description}</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
+          <section key={id} className={CARD}>
+            <div className="flex flex-col gap-1">
+              <h2 className={SHEET_TITLE}>
+                {i + 2}. {title}
+              </h2>
+              <p className="text-sm text-pretty text-muted-foreground">{description}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="secondary"
                 onClick={() => run(id)}
-                disabled={!address || state.status === "working"}
-                className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                disabled={!address}
+                loading={state.status === "working"}
               >
                 {state.status === "working" ? "Waiting for the wallet…" : state.status === "idle" ? "Run" : "Run again"}
-              </button>
+              </Button>
               <p aria-live="polite" className="text-sm">
-                {state.status === "passed" && <span className="text-green-700 dark:text-green-400">Passed. {state.detail}</span>}
-                {state.status === "failed" && <span className="text-red-700 dark:text-red-400">Failed. {state.detail}</span>}
+                {state.status === "passed" && <span className="text-success">Passed. {state.detail}</span>}
+                {state.status === "failed" && <span className="text-destructive">Failed. {state.detail}</span>}
               </p>
             </div>
           </section>
         );
       })}
 
-      <section className="rounded-lg bg-zinc-100 p-5 dark:bg-zinc-900">
-        <h2 className="text-sm font-medium">Results to report back</h2>
-        <pre className="mt-2 whitespace-pre-wrap break-all text-xs text-zinc-700 dark:text-zinc-300">{summary}</pre>
+      <section className="flex flex-col gap-2 rounded-lg border border-dashed border-input p-5">
+        <h2 className="label-caps text-muted-foreground">Results to report back</h2>
+        <pre className="font-mono text-xs whitespace-pre-wrap break-all">{summary}</pre>
       </section>
     </div>
   );

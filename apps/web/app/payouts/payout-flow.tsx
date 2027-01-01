@@ -521,7 +521,7 @@ export function PayoutFlow({
       {request === null ? (
         <section aria-labelledby="form-heading" className={CARD}>
           <div className="flex flex-col gap-1">
-            <h2 id="form-heading" ref={formHeading} tabIndex={-1} className="text-lg font-semibold outline-hidden">
+            <h2 id="form-heading" ref={formHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
               Ask for proof before you pay
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">
@@ -606,14 +606,14 @@ export function PayoutFlow({
                 {EXPIRIES.map(({ seconds, label }) => (
                   <label
                     key={seconds}
-                    className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-input px-3 text-sm has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background"
+                    className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-input px-3 text-sm has-checked:border-accent has-checked:bg-accent/5 has-checked:ring-1 has-checked:ring-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background"
                   >
                     <input
                       type="radio"
                       name="expiry"
                       checked={expiry === seconds}
                       onChange={() => setExpiry(seconds)}
-                      className="size-4 accent-primary focus-visible:outline-hidden"
+                      className="size-4 accent-accent focus-visible:outline-hidden"
                     />
                     {label}
                   </label>
@@ -634,7 +634,7 @@ export function PayoutFlow({
         <>
           <section aria-labelledby="request-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="request-heading" ref={requestHeading} tabIndex={-1} className="text-lg font-semibold outline-hidden">
+              <h2 id="request-heading" ref={requestHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
                 Payout of {formatAssetAmount(request.amount, "XLM")}
               </h2>
               <p className="text-sm text-muted-foreground">
@@ -661,7 +661,7 @@ export function PayoutFlow({
 
           <section aria-labelledby="payee-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="payee-heading" className="text-lg font-semibold">
+              <h2 id="payee-heading" className="font-display text-2xl leading-tight text-balance">
                 1. The payee proves the wallet is theirs
               </h2>
               <p className="text-sm text-pretty text-muted-foreground">
@@ -758,7 +758,7 @@ export function PayoutFlow({
 
           <section aria-labelledby="payer-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="payer-heading" className="text-lg font-semibold">
+              <h2 id="payer-heading" className="font-display text-2xl leading-tight text-balance">
                 2. The payer checks, then pays
               </h2>
               <p className="text-sm text-pretty text-muted-foreground">
@@ -1154,17 +1154,17 @@ function LinkBox({ id, label, help, value }: { id: string; label: string; help?:
 /** The request's six fields, its nonce and what the payee signs, for anyone who wants to check. */
 function RequestDetails({ request, registryId }: { request: OwnershipChallenge; registryId: string }) {
   return (
-    <details className="group rounded-lg border border-border">
+    <details className="group rounded-md border border-border bg-background/60">
       <summary
         className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden ${focusRing}`}
       >
         <ChevronRight
           aria-hidden
-          className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-quart group-open:rotate-90 motion-reduce:transition-none"
         />
         What the payee signs
       </summary>
-      <div className="flex flex-col gap-3 border-t border-border px-4 py-4 text-sm">
+      <div className="flex flex-col gap-3 border-t border-dashed border-border px-4 py-4 text-sm">
         <p className="text-pretty text-muted-foreground">
           The request is a Manifest ownership challenge, with the payer&apos;s ID where an exchange&apos;s would be and
           the payout ID as its transfer ID. Its nonce is the SHA-256 hash of the six fields as canonical JSON:
@@ -1200,13 +1200,13 @@ function RadioCard({
   children: ReactNode;
 }) {
   return (
-    <label className="flex cursor-pointer gap-3 rounded-lg border border-input bg-card p-4 transition-colors motion-reduce:transition-none hover:bg-muted/60 has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
+    <label className="flex cursor-pointer gap-3 rounded-md border border-input bg-card p-4 transition-colors duration-150 ease-out-quart motion-reduce:transition-none hover:bg-muted/60 has-checked:border-accent has-checked:bg-accent/5 has-checked:ring-1 has-checked:ring-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
       <input
         type="radio"
         name={name}
         checked={checked}
         onChange={onChange}
-        className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-hidden"
+        className="mt-0.5 size-4 shrink-0 accent-accent focus-visible:outline-hidden"
       />
       <span className="flex flex-col gap-1">
         <span className="text-sm font-medium">{title}</span>
