@@ -22,14 +22,10 @@ may have to do one of two things, depending on where the funds go:
   the customer controls that wallet.
 
 This SEP defines how exchanges and other virtual asset service providers
-(VASPs) do both on Stellar. A registry contract tells a VASP whether a
-destination belongs to another VASP. Two `stellar.toml` fields say where that
-VASP takes Travel Rule records and which key encrypts them. The record travels
-encrypted and off-chain, and only its salted hash goes on-chain. The receiving
-VASP accepts or rejects it on-chain, and only then does the sending VASP pay,
-naming the transfer in the payment. For a self-hosted wallet, the customer
-proves control by signing a message, or by authorizing a contract call, which
-also works for contract accounts such as passkey wallets.
+(VASPs) do both on Stellar: how a VASP learns that a destination belongs to
+another VASP, how it sends that VASP the customer details without putting them
+on-chain, and how a customer proves control of a wallet, passkey wallets
+included.
 
 ## Dependencies
 
@@ -362,8 +358,8 @@ Signing this moves no funds.
 ```
 
 `{expires_at}` is the time in UTC as `YYYY-MM-DDTHH:MM:SSZ`, and `{nonce}` is
-hex. The first line names the reference implementation for now (see
-[Open Questions](#open-questions)).
+hex. The first line names the reference implementation until this SEP has a
+number (see [Open Questions](#open-questions)).
 
 The wallet signs the text as a SEP-53 message: an ed25519 signature by the
 owner's key of `SHA-256("Stellar Signed Message:\n" ‖ text)`. The signature is
@@ -751,12 +747,10 @@ payment.
   the wallet to show, and its nonce ties the words to the on-chain proof.
 - **IVMS101.** It is the data model Travel Rule tools share, so a record can
   be mapped to and from them.
-- **Prior art.** SEP-3 also named an endpoint in `stellar.toml` and had the
-  sender ask the receiver first; it signed customer data with the sender's
-  `SIGNING_KEY` and put the hash of that data in the transaction's memo. This
-  SEP keeps that shape, encrypts the data, finds the receiver through a
-  registry, keeps a public record of each decision, and covers self-hosted
-  wallets.
+- **Prior art.** This SEP keeps SEP-3's shape: an endpoint in `stellar.toml`,
+  the sender asking the receiver first, and a hash of the customer data tied to
+  the payment. It adds encryption, a registry to find the receiver, a public
+  record of each decision, and self-hosted wallets.
 
 ## Security Concerns
 

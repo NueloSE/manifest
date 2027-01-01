@@ -276,9 +276,9 @@ Before that proof, the run had another passkey sign for the same wallet: the wal
 
 Around those payments, the run had Exchange A try payments the token must refuse, as simulations, which reach no ledger: before each decision and after the rejection (`NotCleared`), a second payment of the accepted transfer (`AlreadyPaid`), and one that names no transfer (`NoTransferId`). The token refused each.
 
-Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/17036149988014639219), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/2229506500784916476), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/4462593509016950898) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/17840419709978102969).
-
 The run recomputes each committed hash from the record and its salt, and checks that the commit transaction, as stored on Stellar, holds none of the record's personal details or its amount.
+
+Each transfer's timeline on the live site shows its steps and re-checks them: [Ana's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/17036149988014639219), [the passkey wallet's withdrawal](https://manifest-seven-zeta.vercel.app/transfers/2229506500784916476), [Ana to Lucas](https://manifest-seven-zeta.vercel.app/transfers/4462593509016950898) and [Javier to Mariana](https://manifest-seven-zeta.vercel.app/transfers/17840419709978102969).
 
 | Story 3 | Proof | Payment |
 |---|---|---|
