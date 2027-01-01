@@ -8,6 +8,9 @@ import type { Envelope, Requirement, TravelRuleRecord } from "@manifest/sdk";
 /** Ana's transfer to Lucas in the demo story. */
 export const DEFAULT_TRANSFER_EUR = 2_000;
 
+/** Most transfers, and most received records, a console lists: the newest. */
+export const CONSOLE_LIST_LIMIT = 20;
+
 /** How the receiving exchange checks a record: Exchange B applies Brazil's rules. */
 export const RECEIVING_PROFILE = "br" as const;
 /** How the sending exchange checks a record before it sends it: Exchange A applies the EU's. */

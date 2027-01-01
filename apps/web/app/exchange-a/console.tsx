@@ -12,6 +12,7 @@ import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
 import { CARD } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
+import { FoldableCard } from "@/components/foldable-card";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { TransferStatusBadge } from "@/components/status-badge";
 import { Step, StepList, type StepState } from "@/components/steps";
@@ -19,7 +20,14 @@ import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { RequestError, getJson, postJson } from "@/lib/api";
 import { formatAssetAmount, formatEuros, formatWholeEuros } from "@/lib/format";
-import { DEFAULT_TRANSFER_EUR, exchangeConsole, exchangeName, isTokenAsset, type VaspTransfer } from "@/lib/transfer";
+import {
+  CONSOLE_LIST_LIMIT,
+  DEFAULT_TRANSFER_EUR,
+  exchangeConsole,
+  exchangeName,
+  isTokenAsset,
+  type VaspTransfer,
+} from "@/lib/transfer";
 import { usePoll } from "@/lib/use-poll";
 import { MAX_WITHDRAWAL_EUR, centsToEuros, parseEuroCents } from "@/lib/withdrawal";
 
@@ -108,18 +116,23 @@ export function ExchangeAConsole({
             No transfers yet. Prepare one above, and it shows up here with each step.
           </p>
         ) : (
-          <ul className="flex flex-col gap-4">
-            {transfers.map((transfer) => (
+          <ul className="flex flex-col gap-3">
+            {transfers.map((transfer, index) => (
               <li key={transfer.id}>
                 <TransferCard
                   transfer={transfer}
                   onChange={update}
                   announce={setAnnouncement}
                   focusOnMount={created === transfer.id}
+                  // The newest stays open, and so does any transfer with a step left.
+                  foldable={index > 0 && finished(transfer)}
                 />
               </li>
             ))}
           </ul>
+        )}
+        {transfers.length >= CONSOLE_LIST_LIMIT && (
+          <p className="text-sm text-pretty text-muted-foreground">Only the {CONSOLE_LIST_LIMIT} newest transfers show here.</p>
         )}
       </section>
     </div>
@@ -349,11 +362,14 @@ function TransferCard({
   onChange,
   announce,
   focusOnMount,
+  foldable,
 }: {
   transfer: VaspTransfer;
   onChange: (transfer: VaspTransfer) => void;
   announce: (text: string) => void;
   focusOnMount: boolean;
+  /** Whether its steps can fold away under its header. */
+  foldable: boolean;
 }) {
   const [action, setAction] = useState<Action | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -433,18 +449,18 @@ function TransferCard({
   };
 
   return (
-    <article aria-labelledby={`transfer-${id}`} className={CARD}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={`transfer-${id}`} ref={heading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
-            {formatEuros(transfer.amount)} to {names.beneficiary} at {receiver}
-          </h3>
-          <p className="text-sm text-pretty text-muted-foreground">
-            From {names.originator} · Transfer ID <span className="font-mono break-all tabular-nums">{id}</span>
-          </p>
-        </div>
-        <TransferStatusBadge status={transfer.status} />
-      </div>
+    <FoldableCard
+      headingId={`transfer-${id}`}
+      headingRef={heading}
+      heading={`${formatEuros(transfer.amount)} to ${names.beneficiary} at ${receiver}`}
+      details={
+        <>
+          From {names.originator} · Transfer ID <span className="font-mono break-all tabular-nums">{id}</span>
+        </>
+      }
+      badge={<TransferStatusBadge status={transfer.status} />}
+      foldable={foldable}
+    >
 
       <StepList>
         <Step state="done" title={`Found ${receiver}`}>
@@ -616,8 +632,13 @@ function TransferCard({
         )}
       </div>
       <TextLink href={`/transfers/${id}`}>Open its timeline</TextLink>
-    </article>
+    </FoldableCard>
   );
+}
+
+/** Nothing left to do: rejected, or paid with the receiving exchange told. */
+function finished(transfer: VaspTransfer): boolean {
+  return transfer.status === "rejected" || (transfer.status === "paid" && transfer.paymentNotice?.delivered !== false);
 }
 
 function ActionRow({ busy, progress, children }: { busy: boolean; progress: string; children: ReactNode }) {

@@ -28,7 +28,7 @@ import {
   sealRecord,
   type FakeCustomer,
 } from "@manifest/sdk";
-import { DEFAULT_TRANSFER_EUR, SENDING_PROFILE, type OnchainStep, type VaspTransfer } from "@/lib/transfer";
+import { CONSOLE_LIST_LIMIT, DEFAULT_TRANSFER_EUR, SENDING_PROFILE, type OnchainStep, type VaspTransfer } from "@/lib/transfer";
 import { centsToEuros, parseEuroCents, stroopsToAmount } from "@/lib/withdrawal";
 import { ApiError, failedOnStellar } from "./http";
 import { PeerError } from "./peers";
@@ -36,8 +36,6 @@ import { assertNotBusy, randomTransferId, type Services } from "./services";
 
 /** How far back to look for a commit whose answer was lost: about a day of ledgers. */
 const LOOKBACK_LEDGERS = 17_280;
-/** Most transfers the console lists. */
-const LIST_LIMIT = 20;
 
 /** The transfer as the API returns it. */
 export function transferView(transfer: VaspTransfer): VaspTransfer {
@@ -60,7 +58,7 @@ export async function getVaspTransfer(s: Services, id: string): Promise<VaspTran
 export async function listTransfers(s: Services): Promise<VaspTransfer[]> {
   const transfers = (await s.store.list("transfers"))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, LIST_LIMIT);
+    .slice(0, CONSOLE_LIST_LIMIT);
   return Promise.all(transfers.map((transfer) => refreshTransfer(s, transfer).catch(() => transfer)));
 }
 

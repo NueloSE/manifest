@@ -11,8 +11,8 @@ import { Check, Clock, ExternalLink, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
-import { CARD } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
+import { FoldableCard } from "@/components/foldable-card";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { InboxStatusBadge } from "@/components/status-badge";
 import { Step, StepList } from "@/components/steps";
@@ -20,7 +20,7 @@ import { TextLink, linkClass } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
 import { getJson, postJson } from "@/lib/api";
 import { formatAssetAmount } from "@/lib/format";
-import { exchangeConsole, exchangeName, isTokenAsset, type InboxView } from "@/lib/transfer";
+import { CONSOLE_LIST_LIMIT, exchangeConsole, exchangeName, isTokenAsset, type InboxView } from "@/lib/transfer";
 import { usePoll } from "@/lib/use-poll";
 
 /** While a record waits for its hash or its payment, look often; otherwise, now and then for new records. */
@@ -109,8 +109,8 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
           )}
         </div>
       ) : (
-        <ul className="flex flex-col gap-4">
-          {entries.map((entry) => (
+        <ul className="flex flex-col gap-3">
+          {entries.map((entry, index) => (
             <li key={entry.transferId}>
               <InboxCard
                 entry={entry}
@@ -118,10 +118,15 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
                 onChange={update}
                 reload={async () => (await load())?.find((e) => e.transferId === entry.transferId) ?? null}
                 announce={setAnnouncement}
+                // The newest stays open, and so does any record still waiting for a decision or a payment.
+                foldable={index > 0 && (entry.status === "rejected" || entry.status === "paid")}
               />
             </li>
           ))}
         </ul>
+      )}
+      {entries.length >= CONSOLE_LIST_LIMIT && (
+        <p className="text-sm text-pretty text-muted-foreground">Only the {CONSOLE_LIST_LIMIT} newest records show here.</p>
       )}
     </section>
   );
@@ -133,6 +138,7 @@ function InboxCard({
   onChange,
   reload,
   announce,
+  foldable,
 }: {
   entry: InboxView;
   vaspId: string;
@@ -140,6 +146,8 @@ function InboxCard({
   /** This entry as the server has it now. */
   reload: () => Promise<InboxView | null>;
   announce: (text: string) => void;
+  /** Whether its checks can fold away under its header. */
+  foldable: boolean;
 }) {
   const [deciding, setDeciding] = useState<"accept" | "reject" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -180,19 +188,18 @@ function InboxCard({
   }
 
   return (
-    <article aria-labelledby={`record-${transferId}`} className={CARD}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={`record-${transferId}`} className="font-display text-2xl leading-tight text-balance">
-            {amount} for {names.beneficiary}
-          </h3>
-          <p className="text-sm text-pretty text-muted-foreground">
-            From {names.originator} at {sender} · Transfer ID{" "}
-            <span className="font-mono break-all tabular-nums">{transferId}</span>
-          </p>
-        </div>
-        <InboxStatusBadge status={entry.status} />
-      </div>
+    <FoldableCard
+      headingId={`record-${transferId}`}
+      heading={`${amount} for ${names.beneficiary}`}
+      details={
+        <>
+          From {names.originator} at {sender} · Transfer ID{" "}
+          <span className="font-mono break-all tabular-nums">{transferId}</span>
+        </>
+      }
+      badge={<InboxStatusBadge status={entry.status} />}
+      foldable={foldable}
+    >
 
       <div className="flex flex-col gap-3">
         <h4 className="text-sm font-medium">{me}&apos;s checks</h4>
@@ -364,7 +371,7 @@ function InboxCard({
         </Disclosure>
       </div>
       <TextLink href={`/transfers/${transferId}`}>Open its timeline</TextLink>
-    </article>
+    </FoldableCard>
   );
 }
 

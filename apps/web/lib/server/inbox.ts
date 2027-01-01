@@ -26,7 +26,7 @@ import {
   recordParties,
   type TransferRecord,
 } from "@manifest/sdk";
-import { RECEIVING_PROFILE, isTokenAsset, type InboxEntry, type InboxStatus, type InboxView } from "@/lib/transfer";
+import { CONSOLE_LIST_LIMIT, RECEIVING_PROFILE, isTokenAsset, type InboxEntry, type InboxStatus, type InboxView } from "@/lib/transfer";
 import { exchangeById, type ExchangeConfig } from "./config";
 import { ApiError, failedOnStellar, transferIdFrom } from "./http";
 import { assertNotBusy, type Services } from "./services";
@@ -34,8 +34,6 @@ import { StoreConflictError, inboxKey } from "./store";
 
 /** How far back to look for a decision whose answer was lost: about a day of ledgers. */
 const LOOKBACK_LEDGERS = 17_280;
-/** Most records the console lists. */
-const LIST_LIMIT = 20;
 
 export type InboxAnswer =
   | { received: true; transferId: string; payloadHash: string }
@@ -185,7 +183,7 @@ export async function listInbox(s: Services, vaspId: string): Promise<InboxView[
   const entries = (await s.store.list("inbox"))
     .filter((entry) => entry.vasp === exchange.id)
     .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
-    .slice(0, LIST_LIMIT);
+    .slice(0, CONSOLE_LIST_LIMIT);
   return Promise.all(entries.map(async (entry) => inboxView(entry, await s.chain.getTransfer(entry.transferId))));
 }
 
