@@ -30,7 +30,6 @@ export interface Collections {
   inbox: InboxEntry;
 }
 export type Collection = keyof Collections;
-export const COLLECTIONS: readonly Collection[] = ["withdrawals", "transfers", "inbox"];
 
 export interface Store {
   readonly kind: "file" | "redis";

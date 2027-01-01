@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
 import { Step, StepList, type StepState } from "@/components/steps";
 import { TextLink } from "@/components/text-link";
 import { TxRef } from "@/components/tx-link";
@@ -322,7 +322,7 @@ export function GuidedDemo({ config }: { config: ReadyConfig }) {
 
       <section aria-labelledby="run-heading" className={CARD}>
         <div className="flex flex-col gap-2">
-          <h2 id="run-heading" className="font-display text-2xl leading-tight text-balance">
+          <h2 id="run-heading" className={SECTION_TITLE}>
             Both stories, one button
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">
@@ -352,7 +352,7 @@ export function GuidedDemo({ config }: { config: ReadyConfig }) {
       {([1, 2] as const).map((story) => (
         <section key={story} aria-labelledby={`story-${story}`} className={CARD}>
           <div className="flex flex-col gap-1">
-            <h3 id={`story-${story}`} className="font-display text-2xl leading-tight text-balance">
+            <h3 id={`story-${story}`} className={SECTION_TITLE}>
               {story === 1 ? "Story 1: Ana withdraws to her own wallet" : "Story 2: Ana sends €2,000 to Lucas at Exchange B"}
             </h3>
             <p className="text-sm text-pretty text-muted-foreground">
@@ -380,7 +380,7 @@ export function GuidedDemo({ config }: { config: ReadyConfig }) {
       {phase === "finished" && ids.withdrawal && ids.transfer && (
         <section aria-labelledby="finish-heading" className={CARD}>
           <div className="flex flex-col gap-2">
-            <h2 ref={finishHeading} id="finish-heading" tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
+            <h2 ref={finishHeading} id="finish-heading" tabIndex={-1} className={`${SECTION_TITLE} outline-hidden`}>
               Both stories ran on Stellar testnet
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">

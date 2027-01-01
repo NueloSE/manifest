@@ -25,6 +25,8 @@ pub struct TransferRecord {
     pub decided_at: Option<u64>,
 }
 
+// Only declares the registry calls the token makes: contractclient builds
+// RegistryClient from it, and nothing implements the trait itself.
 #[allow(dead_code)]
 #[contractclient(name = "RegistryClient")]
 pub trait Registry {

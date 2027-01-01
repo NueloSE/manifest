@@ -7,7 +7,7 @@ import { Check, CircleHelp, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
 import { TxLink } from "@/components/tx-link";
 import type { Check as CheckResult, CheckStatus } from "@/lib/recheck";
 import type { BrowserRecheckConfig } from "@/lib/recheck-browser";
@@ -45,7 +45,7 @@ export function Recheck({ subject, config }: { subject: RecheckSubject; config: 
   return (
     <section aria-labelledby="recheck-heading" className={CARD}>
       <div className="flex flex-col gap-2">
-        <h2 id="recheck-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="recheck-heading" className={SECTION_TITLE}>
           Re-check against Stellar
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">

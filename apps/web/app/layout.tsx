@@ -9,8 +9,8 @@ import { ExternalTextLink, TextLink } from "@/components/text-link";
 import { REPO_URL } from "@/lib/project";
 import "./globals.css";
 
-// An engineered sans for reading, a typewriter mono for addresses, hashes and
-// field labels, and a serif for headlines: the faces of a printed manifest.
+// A sans for body text, a mono for addresses, hashes and field labels, and a
+// serif for headlines.
 const plexSans = IBM_Plex_Sans({
   variable: "--font-plex-sans",
   subsets: ["latin"],
@@ -86,7 +86,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <ExternalTextLink href={`${REPO_URL}/blob/main/docs/sep_travelrule.md`}>The draft SEP</ExternalTextLink>
               </li>
               <li>
-                <TextLink href="/spike">Wallet signing test</TextLink>
+                <TextLink href="/wallet-check">Wallet signing test</TextLink>
               </li>
             </ul>
           </div>

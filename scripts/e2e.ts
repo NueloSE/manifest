@@ -62,16 +62,12 @@ import {
   challengeNonce,
   checkPayoutProof,
   createPayoutRequest,
-  decodePayoutRequest,
-  encodePayoutRequest,
-  findEarlierPayouts,
-  payoutMemo,
-  payoutOperation,
-  proveControlOperation,
-  sendSigned,
   createSoftwarePasskey,
+  decodePayoutRequest,
   demoTokenPaid,
   demoTokenTransfer,
+  encodePayoutRequest,
+  findEarlierPayouts,
   getTransfer,
   hasOnchainProof,
   hexToBytes,
@@ -79,9 +75,14 @@ import {
   parseMuxedAddress,
   passkeyChallenge,
   payloadHash,
+  payoutMemo,
+  payoutOperation,
   personalDetails,
+  proveControlOperation,
+  sendSigned,
   signSep53Message,
   testnet,
+  tokenBalance,
   vaspOf,
   whileBusy,
   type OwnershipChallenge,
@@ -228,20 +229,6 @@ async function contractCode(address: string): Promise<string | null> {
   return executable?.type === "contractExecutableWasm" ? bytesToHex(executable.wasmHash.toBytes()) : null;
 }
 
-/** A token balance in stroops, read by simulating balance(holder); `source` only has to exist. */
-async function tokenBalance(token: string, holder: string, source: string, networkPassphrase: string): Promise<bigint> {
-  const account = await whileBusy(() => server.getAccount(source));
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
-    .addOperation(new Contract(token).call("balance", new Address(holder).toScVal()))
-    .setTimeout(30)
-    .build();
-  const simulated = await whileBusy(() => server.simulateTransaction(tx));
-  if (!rpc.Api.isSimulationSuccess(simulated) || !simulated.result) {
-    throw new Error(`Couldn't read the balance of ${holder}: ${JSON.stringify(simulated)}`);
-  }
-  return scValToNative(simulated.result.retval) as bigint;
-}
-
 /**
  * What the demo token says to a payment from Exchange A to Exchange B: the
  * number of the error it refuses with, or null when it would pay. Simulated
@@ -326,7 +313,7 @@ async function story1(
       from === config.exchange.account && to === destination && amount === stroops(paid.payout.amount),
       `it moves ${paid.payout.amount} DEMOEUR from Exchange A to the wallet`,
     );
-    const balance = await tokenBalance(config.demoeur.contract, destination, config.exchange.account, config.networkPassphrase);
+    const balance = await tokenBalance(server, config.networkPassphrase, config.demoeur.contract, destination);
     check(balance === stroops(paid.payout.amount), `the wallet holds ${paid.payout.amount} DEMOEUR`);
   } else {
     check(onChain.memoId === started.id, "the payment's memo ID is the transfer ID");
@@ -428,7 +415,7 @@ async function story2(
     return result;
   }
 
-  const holds = () => tokenBalance(config.demoToken.contract, b.account, a.account, config.networkPassphrase);
+  const holds = () => tokenBalance(server, config.networkPassphrase, config.demoToken.contract, b.account);
   const before = await holds();
   const paid = await api<VaspTransfer>(`/api/transfers/${created.id}/pay`, {});
   const payment = await paymentOnChain(paid.payment!.txHash, config.networkPassphrase);

@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 export const focusRing =
   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-// Primary is the ink stamp: one per step. Secondary is a ruled box on paper.
+// Primary is for the one main action of a step; secondary and ghost are for the rest.
 const VARIANTS = {
   primary:
     "bg-primary text-primary-foreground shadow-[inset_0_-2px_0_0_rgb(0_0_0/0.18)] hover:bg-primary/88 disabled:hover:bg-primary",

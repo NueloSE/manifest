@@ -125,7 +125,7 @@ Each claim, and how to check it without trusting this site or this README:
 
 ## Run it locally
 
-You need Node 22.18 or later (see `.nvmrc`). The contract also needs Rust through rustup, which installs the version pinned in `rust-toolchain.toml`, and Stellar CLI 30.1 or later. The app alone needs neither.
+You need Node 22.18 or later (see `.nvmrc`). The contracts also need Rust through rustup, which installs the version pinned in `rust-toolchain.toml`, and Stellar CLI 30.1 or later. The app alone needs neither.
 
 ```bash
 npm install
@@ -134,7 +134,7 @@ npm run dev              # http://localhost:3000; the guided demo is at /demo
 npm run e2e              # while the dev server runs: the three stories, on testnet (about 1 minute)
 npm test                 # library and app tests
 cargo test               # contract tests
-stellar contract build   # builds both contracts' wasm into target/wasm32v1-none/release/
+stellar contract build   # builds the three contracts' wasm into target/wasm32v1-none/release/
 npm run generate -w @manifest/sdk   # regenerates the registry's TypeScript client from its wasm
 ```
 
@@ -296,7 +296,7 @@ Story 3 involves no exchange: the payer and both payees are new wallets the run 
 | App | 143, `npm test -w @manifest/web` | The €1,000 threshold, both stories' routes with Stellar stood in, the token's refusals and a payment whose answer was lost, passkey wallets, one send at a time per account, a plain 503 while testnet's RPC is busy, Exchange B's inbox refusing bad envelopes and payments, timelines and the re-check's verdicts, the registry page's reads |
 | End to end | `npm run e2e` | The three stories on testnet, with three kinds of wallet in story 1, the token's refusals in story 2 and both proof methods and the search for earlier payments in story 3, each step checked on Stellar |
 
-CI runs on every push: `cargo fmt`, `clippy` and the contract tests, then builds the three contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
+CI runs on every push to main and on every pull request: `cargo fmt`, `clippy` and the contract tests, then builds the three contracts and attests each wasm; lint, typecheck, tests and a production build for the library and app; a check that the TypeScript client matches the contract; and a gitleaks scan of the whole git history.
 
 ## Repo layout
 

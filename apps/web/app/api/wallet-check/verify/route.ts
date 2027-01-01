@@ -1,4 +1,4 @@
-// Checks a signature from the wallet signing test (/spike): either a SEP-53
+// Checks a signature from the wallet signing test (/wallet-check): either a SEP-53
 // signed message or a signed authorization preimage.
 
 import { decodeSignature, verifyAuthEntrySignature, verifySep53Message } from "@manifest/sdk";

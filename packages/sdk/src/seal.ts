@@ -241,7 +241,8 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
-function isTransferId(value: unknown): value is string {
+/** Whether `value` is a transfer ID: a non-zero u64 in decimal, as the registry and memo IDs take it. */
+export function isTransferId(value: unknown): value is string {
   return typeof value === "string" && /^[1-9]\d{0,19}$/.test(value) && BigInt(value) < 2n ** 64n;
 }
 

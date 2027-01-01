@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
+import { isTransferId } from "@manifest/sdk";
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { buttonClass } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { Fact, Facts } from "@/components/facts";
 import { PageShell } from "@/components/page-header";
@@ -21,7 +22,7 @@ import { services } from "@/lib/server/services";
 import { loadTimeline } from "@/lib/server/timeline";
 import { stellarConfig } from "@/lib/stellar";
 import { recheckSubject, timelineSteps, type TimelineStep, type TimelineSubject } from "@/lib/timeline";
-import { exchangeName, isTransferId } from "@/lib/transfer";
+import { exchangeName } from "@/lib/transfer";
 import { LiveRefresh } from "./live-refresh";
 import { Recheck } from "./recheck";
 
@@ -72,7 +73,7 @@ async function Timeline({ params }: { params: Promise<{ id: string }> }) {
       <Summary subject={subject} demoWallet={config.demoWallet?.address ?? null} />
 
       <section aria-labelledby="steps-heading" className={CARD}>
-        <h2 id="steps-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="steps-heading" className={SECTION_TITLE}>
           Every step
         </h2>
         <StepList>

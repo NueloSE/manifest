@@ -10,9 +10,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { FoldableCard } from "@/components/foldable-card";
+import { Hash } from "@/components/hash";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { TransferStatusBadge } from "@/components/status-badge";
 import { Step, StepList, type StepState } from "@/components/steps";
@@ -108,7 +109,7 @@ export function ExchangeAConsole({
       />
 
       <section aria-labelledby="transfers-heading" className="flex flex-col gap-4">
-        <h2 id="transfers-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="transfers-heading" className={SECTION_TITLE}>
           Transfers
         </h2>
         {transfers.length === 0 ? (
@@ -196,7 +197,7 @@ function NewTransfer({
   return (
     <section aria-labelledby="new-heading" className={CARD}>
       <div className="flex flex-col gap-1">
-        <h2 id="new-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="new-heading" className={SECTION_TITLE}>
           New transfer
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">
@@ -646,15 +647,6 @@ function ActionRow({ busy, progress, children }: { busy: boolean; progress: stri
     <div className="flex flex-wrap items-center gap-3">
       {children}
       {busy && <span className="text-sm text-pretty text-muted-foreground">{progress}</span>}
-    </div>
-  );
-}
-
-function Hash({ term, value }: { term: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-muted-foreground">{term}</span>
-      <span className="font-mono text-xs break-all">{value}</span>
     </div>
   );
 }

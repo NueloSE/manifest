@@ -1,13 +1,13 @@
-// Builds an authorization preimage for the wallet signing test (/spike).
+// Builds an authorization preimage for the wallet signing test (/wallet-check).
 // Nothing here is submitted to Stellar: the wallet signs, the server checks.
 
 import { Address, StrKey, hash, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { buildAuthEntryPreimage, whileBusy } from "@manifest/sdk";
 import { stellarConfig } from "@/lib/stellar";
 
-// A placeholder contract ID until the registry is deployed: no contract exists
-// at this address, so the signature can never authorize anything on-chain.
-const PLACEHOLDER_CONTRACT = StrKey.encodeContract(hash(new TextEncoder().encode("manifest-spike-placeholder")));
+// A placeholder contract, not the registry: no contract exists at this
+// address, so the signature can never authorize anything on-chain.
+const PLACEHOLDER_CONTRACT = StrKey.encodeContract(hash(new TextEncoder().encode("manifest-wallet-check-placeholder")));
 
 /** How long the signature would stay valid, in ledgers (about 8 minutes). */
 const VALID_FOR_LEDGERS = 100;

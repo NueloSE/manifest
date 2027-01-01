@@ -12,9 +12,10 @@ import {
   isTravelRuleEndpoint,
   MAX_TOML_BYTES,
   readTravelRuleToml,
+  RegistryClient,
   stellarTomlUrl,
+  testnet,
   travelRuleToml,
-  type RegistryClient,
 } from "../src/index.ts";
 
 const PASSPHRASE = "Test SDF Network ; September 2015";
@@ -50,19 +51,33 @@ function serving(body: string, init: ResponseInit = {}) {
   return { fetch: fake, calls };
 }
 
-/** A registry that knows exchange_b, as a stand-in for the generated client. */
+// The real client's spec, so the stand-in below names errors as the contract does.
+const { spec } = new RegistryClient({
+  contractId: testnet.registry.contractId,
+  networkPassphrase: testnet.networkPassphrase,
+  rpcUrl: testnet.rpcUrl,
+});
+
+/**
+ * A registry that knows exchange_b, as a stand-in for the generated client. Like
+ * the real one, it reports a contract error by the contract's description of it.
+ */
 function registryStub(vasp = { active: true, admin: EXCHANGE_B_ACCOUNT, home_domain: "localhost:3000/exchange-b" }) {
   return {
-    get_vasp: async ({ id }: { id: string }) => ({
-      result: id === "exchange_b" ? new Ok(vasp) : new Err({ message: "UnknownVasp" }),
-    }),
+    spec,
+    get_vasp: async ({ id }: { id: string }) => {
+      if (id === "exchange_b") return { result: new Ok(vasp) };
+      if (id === "exchange_s") return { result: new Err({ message: "The exchange is suspended." }) };
+      return { result: new Err({ message: "No exchange is registered under this ID." }) };
+    },
     vasp_of: async ({ account }: { account: string }) => ({
       result: account === EXCHANGE_B_ACCOUNT ? "exchange_b" : undefined,
     }),
     get_transfer: async ({ transfer_id }: { transfer_id: bigint }) => {
       if (transfer_id === 1n) throw new Error("HostError: Error(Contract, #1)\nEvent log: ...");
       if (transfer_id === 2n) throw new Error("HostError: Error(Storage, MissingValue)");
-      return { result: new Err({ message: "NotFound" }) };
+      if (transfer_id === 4n) return { result: new Err({ message: "NotFound" }) };
+      return { result: new Err({ message: "No transfer is committed under this ID." }) };
     },
   } as unknown as RegistryClient;
 }
@@ -205,7 +220,9 @@ describe("registry reads", () => {
     const registry = registryStub();
     expect(await getVasp(registry, "exchange_z")).toBeNull();
     expect(await getTransfer(registry, 1n)).toBeNull(); // Error(Contract, #1) from the simulation
-    expect(await getTransfer(registry, "3")).toBeNull(); // Err(NotFound) as a result
+    expect(await getTransfer(registry, "3")).toBeNull(); // NotFound as a result, by its description
+    expect(await getTransfer(registry, 4n)).toBeNull(); // NotFound as a result, by its name
     await expect(getTransfer(registry, 2n)).rejects.toThrow(/MissingValue/);
+    await expect(getVasp(registry, "exchange_s")).rejects.toThrow(/suspended/); // another error isn't "none"
   });
 });

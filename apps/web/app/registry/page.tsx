@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
 import { Fact, Facts } from "@/components/facts";
 import { SetupNeeded } from "@/components/setup-needed";
 import { PageShell } from "@/components/page-header";
@@ -44,7 +44,7 @@ export default function RegistryPage({ searchParams }: PageProps<"/registry">) {
 
       <section aria-labelledby="lookup-heading" className={CARD}>
         <div className="flex flex-col gap-2">
-          <h2 id="lookup-heading" className="font-display text-2xl leading-tight text-balance">
+          <h2 id="lookup-heading" className={SECTION_TITLE}>
             Who holds an address?
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">
@@ -96,7 +96,7 @@ async function Registry() {
   return (
     <>
       <section aria-labelledby="contract-heading" className={CARD}>
-        <h2 id="contract-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="contract-heading" className={SECTION_TITLE}>
           The contract
         </h2>
         <Facts>
@@ -141,7 +141,7 @@ async function Registry() {
 
       <section aria-labelledby="exchanges-heading" className={CARD}>
         <div className="flex flex-col gap-2">
-          <h2 id="exchanges-heading" className="font-display text-2xl leading-tight text-balance">
+          <h2 id="exchanges-heading" className={SECTION_TITLE}>
             Exchanges
           </h2>
           <p className="text-sm text-pretty text-muted-foreground">

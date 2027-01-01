@@ -1,7 +1,7 @@
-import { fakeCustomersOf } from "@manifest/sdk";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { fakeCustomersOf } from "@manifest/sdk";
 import { ExchangeIdentity } from "@/components/exchange-identity";
 import { PageShell } from "@/components/page-header";
 import { SetupNeeded } from "@/components/setup-needed";

@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { PageShell } from "@/components/page-header";
 import { stellarConfig } from "@/lib/stellar";
-import { SpikeClient } from "./spike-client";
+import { WalletCheck } from "./wallet-check";
 
 export const metadata: Metadata = {
   title: "Wallet signing test · Manifest",
   description: "Checks which proofs a Stellar wallet can sign: SEP-53 messages and Soroban authorization entries.",
 };
 
-export default function SpikePage() {
+export default function WalletCheckPage() {
   return (
     <PageShell
       kicker="For developers · Nothing is sent"
@@ -21,7 +21,7 @@ export default function SpikePage() {
         </p>
       }
     >
-      <SpikeClient networkPassphrase={stellarConfig.networkPassphrase} />
+      <WalletCheck networkPassphrase={stellarConfig.networkPassphrase} />
     </PageShell>
   );
 }

@@ -26,7 +26,16 @@ import {
   recordParties,
   type TransferRecord,
 } from "@manifest/sdk";
-import { CONSOLE_LIST_LIMIT, RECEIVING_PROFILE, isTokenAsset, type InboxEntry, type InboxStatus, type InboxView } from "@/lib/transfer";
+import {
+  CONSOLE_LIST_LIMIT,
+  RECEIVING_PROFILE,
+  assetCode,
+  isTokenAsset,
+  toStroops,
+  type InboxEntry,
+  type InboxStatus,
+  type InboxView,
+} from "@/lib/transfer";
 import { exchangeById, type ExchangeConfig } from "./config";
 import { ApiError, failedOnStellar, transferIdFrom } from "./http";
 import { assertNotBusy, type Services } from "./services";
@@ -321,14 +330,4 @@ function alreadyDecided(accepted: boolean): ApiError {
     "already_decided",
     `This transfer is already ${accepted ? "accepted" : "rejected"} on Stellar, and a decision can't change.`,
   );
-}
-
-/** A Stellar amount or a decimal such as "2000.00", in stroops (10^-7). */
-function toStroops(amount: string): bigint | null {
-  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
-  return match ? BigInt(match[1]!) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0")) : null;
-}
-
-function assetCode(asset: string): string {
-  return asset.split(":")[0]!;
 }

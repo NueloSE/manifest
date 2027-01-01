@@ -6,7 +6,7 @@
  * paper, blue-black ink, one stamp-blue accent, and ruled lines instead of
  * shadows. Dark mode is the carbon copy: ink-blue paper, light ink.
  *
- * Every text color passes 4.5:1 on the page, a sheet (card) and a muted
+ * Every text color passes 4.5:1 on the page, a card and a muted
  * surface, and input borders pass 3:1 (WCAG 1.4.11), in both modes.
  */
 :root {
@@ -73,7 +73,7 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  /* Radius by role: stamps 2px, controls 4px, sheets 6px. */
+  /* Radius by role: status badges 2px, controls 4px, cards 6px. */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -94,10 +94,7 @@ body {
   background: color-mix(in oklch, var(--accent) 22%, transparent);
 }
 
-/*
- * A field label on a form, as on a printed manifest: small capitals in the
- * typewriter face. Used for terms in lists of facts and for section kickers.
- */
+/* Small capitals in the mono face, for terms in lists of facts and for section kickers. */
 @utility label-caps {
   font-family: var(--font-mono);
   font-size: 0.75rem;

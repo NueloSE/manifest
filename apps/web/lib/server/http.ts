@@ -2,8 +2,7 @@
 // message, JSON body parsing, and a wrapper that turns errors into responses.
 
 import "server-only";
-import { isBusyRpc } from "@manifest/sdk";
-import { isTransferId } from "@/lib/transfer";
+import { isBusyRpc, isTransferId } from "@manifest/sdk";
 import { SetupNeededError } from "./config";
 
 /** An error the caller can act on: its message is shown to the user as is. */

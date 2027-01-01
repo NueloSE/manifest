@@ -32,10 +32,12 @@ import { basicNodeSigner } from "@stellar/stellar-sdk/contract";
 import {
   DEMO_TOKEN,
   RegistryClient,
+  accountExists,
   bytesToBase64,
   bytesToHex,
   demoTokenAddress,
   deployDemoToken,
+  getVasp,
   sha256,
   submitTransaction,
   testnet,
@@ -174,15 +176,10 @@ function explorer(kind: "tx" | "contract", id: string): string {
 
 // --- 2. Funding ---------------------------------------------------------------
 
-async function accountExists(address: string): Promise<boolean> {
-  const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }));
-  return (await whileBusy(() => server.getLedgerEntries(key))).entries.length > 0;
-}
-
 /** Funds an account with Friendbot unless it exists. Returns whether it funded it. */
 async function fund(keypair: Keypair): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
-    if (await accountExists(keypair.publicKey())) return attempt > 1;
+    if (await accountExists(server, keypair.publicKey())) return attempt > 1;
     try {
       await server.fundAddress(keypair.publicKey());
       return true;
@@ -287,17 +284,6 @@ async function ensureVasp(admin: RegistryClient, id: string, exchange: Keypair, 
   const sent = await tx.signAndSend();
   sent.result.unwrap();
   console.log(`     Registered ${id} (home domain ${homeDomain}): ${explorer("tx", txHash(sent))}`);
-}
-
-async function getVasp(registry: RegistryClient, id: string) {
-  try {
-    const { result } = await whileBusy(() => registry.get_vasp({ id }));
-    return result.isOk() ? result.unwrap() : null;
-  } catch (error) {
-    // Error #3 is UnknownVasp: nothing is registered under this ID yet.
-    if (/Error\(Contract, #3\)/.test(message(error))) return null;
-    throw error;
-  }
 }
 
 async function ensureLinked(registryId: string, id: string, exchange: Keypair): Promise<void> {

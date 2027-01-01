@@ -6,8 +6,6 @@ import { STATUS_LABELS, type WithdrawalStatus } from "@/lib/withdrawal";
 export type Tone = "waiting" | "neutral" | "done" | "failed";
 
 // Each tone pairs its color with an icon, so a status never depends on color alone.
-// A status reads like a rubber stamp on the paperwork: boxed capitals in the
-// typewriter face, in the color of its meaning.
 const TONES: Record<Tone, { className: string; Icon: LucideIcon }> = {
   waiting: { className: "border-warning text-warning", Icon: Clock },
   neutral: { className: "border-input text-muted-foreground", Icon: Minus },

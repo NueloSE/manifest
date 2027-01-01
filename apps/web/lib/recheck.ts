@@ -17,7 +17,7 @@ import {
 } from "@manifest/sdk";
 import { formatAssetAmount, truncateMiddle } from "./format";
 import type { RecheckSubject } from "./timeline";
-import { exchangeName, isTokenAsset } from "./transfer";
+import { assetCode, exchangeName, isTokenAsset, toStroops } from "./transfer";
 import { isContractAddress } from "./withdrawal";
 
 export type CheckStatus = "pass" | "fail" | "unknown";
@@ -619,14 +619,4 @@ function byteCount(chunks: Uint8Array[]): string {
 /** Stroops as a Stellar amount, such as 15000000000n → "1500.0000000". */
 function stroopsText(stroops: bigint): string {
   return `${stroops / 10_000_000n}.${(stroops % 10_000_000n).toString().padStart(7, "0")}`;
-}
-
-/** A Stellar amount or a decimal such as "2000.00", in stroops (10^-7). */
-function toStroops(amount: string): bigint | null {
-  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
-  return match ? BigInt(match[1]!) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0")) : null;
-}
-
-function assetCode(asset: string): string {
-  return asset.split(":")[0]!;
 }

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { signAuthEntryPreimage, signSep53Message } from "@manifest/sdk";
-import { POST as buildAuthEntry } from "@/app/api/spike/auth-entry/route";
-import { POST as verify } from "@/app/api/spike/verify/route";
+import { POST as buildAuthEntry } from "@/app/api/wallet-check/auth-entry/route";
+import { POST as verify } from "@/app/api/wallet-check/verify/route";
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api", {
@@ -14,7 +14,7 @@ function post(body: unknown): Request {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("POST /api/spike/verify (message)", () => {
+describe("POST /api/wallet-check/verify (message)", () => {
   const signer = Keypair.random();
   const message = "Manifest wallet test";
   const signature = signSep53Message(signer, message);

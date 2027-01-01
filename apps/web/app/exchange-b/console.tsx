@@ -11,8 +11,10 @@ import { Check, Clock, ExternalLink, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
+import { SECTION_TITLE } from "@/components/card";
 import { Disclosure } from "@/components/disclosure";
 import { FoldableCard } from "@/components/foldable-card";
+import { Hash } from "@/components/hash";
 import { RecordDetails, recordNames } from "@/components/record-details";
 import { InboxStatusBadge } from "@/components/status-badge";
 import { Step, StepList } from "@/components/steps";
@@ -81,7 +83,7 @@ export function ExchangeBConsole({ vaspId, initial }: { vaspId: string; initial:
         {announcement}
       </p>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="inbox-heading" className="font-display text-2xl leading-tight text-balance">
+        <h2 id="inbox-heading" className={SECTION_TITLE}>
           Records received
         </h2>
         <p className="text-sm text-muted-foreground">This page checks for new records on its own.</p>
@@ -372,15 +374,6 @@ function InboxCard({
       </div>
       <TextLink href={`/transfers/${transferId}`}>Open its timeline</TextLink>
     </FoldableCard>
-  );
-}
-
-function Hash({ term, value }: { term: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-muted-foreground">{term}</span>
-      <span className="font-mono text-xs break-all">{value}</span>
-    </div>
   );
 }
 

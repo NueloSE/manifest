@@ -42,9 +42,15 @@ export function isTokenAsset(asset: string): boolean {
   return /^[A-Za-z0-9]{1,12}:C[A-Z2-7]{55}$/.test(asset);
 }
 
-/** Whether `value` is a transfer ID: a non-zero u64 in decimal, as the registry and memo IDs take it. */
-export function isTransferId(value: string): boolean {
-  return /^[1-9]\d{0,19}$/.test(value) && BigInt(value) < 2n ** 64n;
+/** An asset's code: "TREUR" from "TREUR:G…", and "XLM" from "XLM". */
+export function assetCode(asset: string): string {
+  return asset.split(":")[0]!;
+}
+
+/** A Stellar amount or a decimal such as "2000.00", in stroops (10^-7), or null if it isn't one. */
+export function toStroops(amount: string): bigint | null {
+  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
+  return match ? BigInt(match[1]!) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0")) : null;
 }
 
 export type TransferStatus = "ready" | "record_sent" | "committed" | "accepted" | "rejected" | "paid";

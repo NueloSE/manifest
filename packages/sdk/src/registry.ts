@@ -34,7 +34,7 @@ export async function getVasp(registry: RegistryClient, id: string): Promise<Vas
   try {
     const { result } = await whileBusy(() => registry.get_vasp({ id }));
     if (result.isOk()) return result.unwrap();
-    if (result.unwrapErr().message === "UnknownVasp") return null;
+    if (isRegistryError(registry, result.unwrapErr(), "UnknownVasp")) return null;
     throw new Error(`The registry answered ${result.unwrapErr().message} for exchange ${id}`);
   } catch (error) {
     if (isContractError(error, 3)) return null; // UnknownVasp
@@ -47,7 +47,7 @@ export async function getTransfer(registry: RegistryClient, transferId: bigint |
   try {
     const { result } = await whileBusy(() => registry.get_transfer({ transfer_id: BigInt(transferId) }));
     if (result.isOk()) return result.unwrap();
-    if (result.unwrapErr().message === "NotFound") return null;
+    if (isRegistryError(registry, result.unwrapErr(), "NotFound")) return null;
     throw new Error(`The registry answered ${result.unwrapErr().message} for transfer ${transferId}`);
   } catch (error) {
     if (isContractError(error, 1)) return null; // NotFound
@@ -59,6 +59,18 @@ export async function getTransfer(registry: RegistryClient, transferId: bigint |
 export async function isCleared(registry: RegistryClient, transferId: bigint | string): Promise<boolean> {
   const { result } = await whileBusy(() => registry.is_cleared({ transfer_id: BigInt(transferId) }));
   return result;
+}
+
+/**
+ * Whether an error the registry returned as a result is its error `name`. The
+ * Stellar SDK reports such an error by the contract's description of it, such
+ * as "No exchange is registered under this ID.", so that counts as well as the
+ * name.
+ */
+function isRegistryError(registry: RegistryClient, error: { message: string }, name: string): boolean {
+  if (error.message === name) return true;
+  const found = registry.spec.errorCases().find((c) => c.name.toString() === name);
+  return found !== undefined && found.doc.toString() === error.message;
 }
 
 /** Whether a failed simulation was the contract returning error `code`. */

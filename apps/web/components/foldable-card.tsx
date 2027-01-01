@@ -5,14 +5,14 @@ import { useId, useState, type ReactNode, type Ref } from "react";
 import { focusRing } from "./button";
 import { CARD } from "./card";
 
-// A folded sheet: just its header, on a slim strip of paper.
+// A folded card: its header only, with less padding than an open one.
 const FOLDED =
   "flex flex-col rounded-lg border border-border bg-card px-5 py-3.5 text-card-foreground transition-colors duration-150 ease-out-quart hover:border-input motion-reduce:transition-none sm:px-6";
 
 /**
- * A sheet whose header always shows and whose body can fold away, so a long
- * list stays short. A sheet that can't fold always shows its body. One that
- * can starts folded, unless it was open before it could fold: a sheet the
+ * A card whose header always shows and whose body can fold away, so a long
+ * list stays short. A card that can't fold always shows its body. One that
+ * can starts folded, unless it was open before it could fold: a card the
  * reader is looking at doesn't close under them.
  */
 export function FoldableCard({
@@ -48,7 +48,7 @@ export function FoldableCard({
             className={`font-display leading-tight text-balance outline-hidden ${shown ? "text-2xl" : "text-xl"}`}
           >
             {foldable ? (
-              // The button covers the whole header, so the stamp and the line under the heading open it too.
+              // The button covers the whole header, so the badge and the line under the heading open it too.
               <button
                 type="button"
                 aria-expanded={open}
@@ -68,7 +68,7 @@ export function FoldableCard({
           </h3>
           <p className={`text-sm text-pretty text-muted-foreground ${foldable ? "pl-6" : ""}`}>{details}</p>
         </div>
-        {/* On a phone the stamp wraps under the heading: line it up with it. */}
+        {/* On a phone the badge wraps under the heading: line it up with it. */}
         <div className={foldable ? "pl-6 sm:pl-0" : undefined}>{badge}</div>
       </div>
       <div id={bodyId} hidden={!shown} className={shown ? "flex flex-col gap-5" : undefined}>

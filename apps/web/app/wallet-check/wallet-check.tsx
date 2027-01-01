@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/button";
-import { CARD, SHEET_TITLE } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
+import { postJson } from "@/lib/api";
 import { errorText, loadKit } from "@/lib/wallet";
 
 type CheckId = "message" | "legacy" | "v2";
@@ -30,20 +31,9 @@ const CHECKS: { id: CheckId; title: string; description: string }[] = [
   },
 ];
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = (await response.json()) as T & { error?: string };
-  if (!response.ok) throw new Error(json.error ?? `Request failed (${response.status})`);
-  return json;
-}
-
 type VerifyResult = { valid: boolean; kind?: string | null; signatureEncoding: string | null };
 
-export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }) {
+export function WalletCheck({ networkPassphrase }: { networkPassphrase: string }) {
   const [address, setAddress] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [checks, setChecks] = useState<Record<CheckId, CheckState>>({
@@ -74,19 +64,19 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
       if (id === "message") {
         const message = `Manifest wallet test\nAddress: ${address}\nTime: ${new Date().toISOString()}`;
         const { signedMessage } = await kit.signMessage(message, { address, networkPassphrase });
-        result = await postJson<VerifyResult>("/api/spike/verify", {
+        result = await postJson<VerifyResult>("/api/wallet-check/verify", {
           type: "message",
           address,
           message,
           signature: signedMessage,
         });
       } else {
-        const { preimageXdr } = await postJson<{ preimageXdr: string }>("/api/spike/auth-entry", {
+        const { preimageXdr } = await postJson<{ preimageXdr: string }>("/api/wallet-check/auth-entry", {
           address,
           kind: id,
         });
         const { signedAuthEntry } = await kit.signAuthEntry(preimageXdr, { address, networkPassphrase });
-        result = await postJson<VerifyResult>("/api/spike/verify", {
+        result = await postJson<VerifyResult>("/api/wallet-check/verify", {
           type: "authEntry",
           address,
           preimageXdr,
@@ -114,9 +104,9 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
     <div className="flex flex-col gap-6">
       <section className={CARD}>
         <div className="flex flex-col gap-1">
-          <h2 className={SHEET_TITLE}>1. Connect a wallet</h2>
+          <h2 className={SECTION_TITLE}>1. Connect a wallet</h2>
           <p className="text-sm text-pretty text-muted-foreground">
-            Use a testnet account. Varial is the wallet under test; any wallet in the list works.
+            Use a testnet account. Any wallet in the list works.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -135,7 +125,7 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
         return (
           <section key={id} className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 className={SHEET_TITLE}>
+              <h2 className={SECTION_TITLE}>
                 {i + 2}. {title}
               </h2>
               <p className="text-sm text-pretty text-muted-foreground">{description}</p>
@@ -159,7 +149,7 @@ export function SpikeClient({ networkPassphrase }: { networkPassphrase: string }
       })}
 
       <section className="flex flex-col gap-2 rounded-lg border border-dashed border-input p-5">
-        <h2 className="label-caps text-muted-foreground">Results to report back</h2>
+        <h2 className="label-caps text-muted-foreground">Summary, to copy</h2>
         <pre className="font-mono text-xs whitespace-pre-wrap break-all">{summary}</pre>
       </section>
     </div>

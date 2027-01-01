@@ -6,12 +6,14 @@
 // happens in the visitor's wallet or passkey, or on the server for the demo
 // wallet.
 
-import { Check, ChevronRight, Info, KeyRound, Loader2, Scale, ShieldCheck, Wallet } from "lucide-react";
+import { Check, Info, KeyRound, Loader2, Scale, ShieldCheck, Wallet } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
+import { Disclosure } from "@/components/disclosure";
+import { RadioCard } from "@/components/radio-card";
 import { StatusBadge } from "@/components/status-badge";
 import { TextLink } from "@/components/text-link";
 import { TxLink } from "@/components/tx-link";
@@ -33,6 +35,7 @@ import {
   type PasskeyAnswer,
 } from "@/lib/passkey";
 import type { ReadyConfig } from "@/lib/public-config";
+import { useBrowserValue } from "@/lib/use-browser-value";
 import { connectWallet, errorText, isUserRejection, walletSignAuthEntry, walletSignMessage } from "@/lib/wallet";
 import {
   CHALLENGE_TTL_SECONDS,
@@ -107,7 +110,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
   // What the passkey signed, for "What the wallet signs".
   const [signedPayload, setSignedPayload] = useState<{ nonce: string; hex: string } | null>(null);
   // Facts only the browser knows; the server renders null and no wallets.
-  const passkeyReady = useSyncExternalStore(subscribeToNothing, passkeysSupported, () => null);
+  const passkeyReady = useBrowserValue(passkeysSupported, null);
   const passkeyWallets = useSyncExternalStore(subscribeToPasskeyWallets, savedPasskeyWallets, noSavedPasskeyWallets);
   const passkeyWallet = passkeyWallets[0] ?? null;
 
@@ -385,7 +388,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
       {withdrawal === null ? (
         <section aria-labelledby="start-heading" className={CARD}>
           <div className="flex flex-col gap-1">
-            <h2 id="start-heading" ref={startHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
+            <h2 id="start-heading" ref={startHeading} tabIndex={-1} className={`${SECTION_TITLE} outline-hidden`}>
               New withdrawal
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">
@@ -588,7 +591,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
                   id="summary-heading"
                   ref={summaryHeading}
                   tabIndex={-1}
-                  className="font-display text-2xl leading-tight text-balance outline-hidden"
+                  className={`${SECTION_TITLE} outline-hidden`}
                 >
                   Withdrawal of {formatEuros(withdrawal.amount)}
                 </h2>
@@ -657,7 +660,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
           {withdrawal.proofRequired && (
             <section aria-labelledby="proof-heading" className={CARD}>
               <div className="flex flex-col gap-1">
-                <h2 id="proof-heading" className="font-display text-2xl leading-tight text-balance">
+                <h2 id="proof-heading" className={SECTION_TITLE}>
                   Prove this wallet is yours
                 </h2>
                 <p className="text-sm text-pretty text-muted-foreground">
@@ -751,7 +754,7 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
 
           {withdrawal.status !== "waiting_for_proof" && (
             <section aria-labelledby="payment-heading" className={CARD}>
-              <h2 id="payment-heading" className="font-display text-2xl leading-tight text-balance">
+              <h2 id="payment-heading" className={SECTION_TITLE}>
                 Payment
               </h2>
               {withdrawal.payment ? (
@@ -817,11 +820,6 @@ export function WithdrawalFlow({ config, resume }: { config: ReadyConfig; resume
   );
 }
 
-/** For useSyncExternalStore, for a fact that doesn't change while the page is open. */
-function subscribeToNothing(): () => void {
-  return () => {};
-}
-
 /** What to tell the person while a step runs. */
 function progressText(step: Step, wallet: WalletChoice): string {
   switch (step) {
@@ -854,40 +852,6 @@ function progressText(step: Step, wallet: WalletChoice): string {
   }
 }
 
-/** A radio button with a title and a description, as a card that is all clickable. */
-function RadioCard({
-  name,
-  checked,
-  disabled = false,
-  onChange,
-  title,
-  children,
-}: {
-  name: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: () => void;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="flex cursor-pointer gap-3 rounded-md border border-input bg-card p-4 transition-colors duration-150 ease-out-quart motion-reduce:transition-none hover:bg-muted/60 has-checked:border-accent has-checked:bg-accent/5 has-checked:ring-1 has-checked:ring-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChange}
-        className="mt-0.5 size-4 shrink-0 accent-accent focus-visible:outline-hidden"
-      />
-      <span className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-sm text-pretty text-muted-foreground">{children}</span>
-      </span>
-    </label>
-  );
-}
-
 function Detail({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5 border-b border-dashed border-border pb-3 sm:flex-row sm:items-center sm:gap-4">
@@ -917,68 +881,57 @@ function ChallengeDetails({
   // UTC, so the server and the browser render the same text.
   const expires = `${new Date(challenge.expires_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <details className="group rounded-md border border-border bg-background/60">
-      <summary
-        className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden ${focusRing}`}
-      >
-        <ChevronRight
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-quart group-open:rotate-90 motion-reduce:transition-none"
-        />
-        What the wallet signs
-      </summary>
-      <div className="flex flex-col gap-3 border-t border-dashed border-border px-4 py-4 text-sm">
-        <dl className="flex flex-col gap-2">
-          <Detail term="Exchange">
-            <span className="font-mono">{challenge.exchange}</span>
-          </Detail>
-          <Detail term="Transfer ID">
-            <span className="font-mono break-all">{challenge.transfer_id}</span>
-          </Detail>
-          <Detail term="Wallet">
-            <span className="font-mono break-all">{challenge.owner}</span>
-          </Detail>
-          <Detail term="Amount">
-            <span className="font-mono">
-              {challenge.amount} {challenge.asset}
-            </span>
-          </Detail>
-          <Detail term="Expires">{expires}</Detail>
-          <Detail term="Nonce">
-            <span className="font-mono break-all">{issued.nonce}</span>
-          </Detail>
-        </dl>
-        <p className="text-pretty text-muted-foreground">
-          The nonce is the SHA-256 hash of these fields as canonical JSON, so a signature fits this withdrawal and no
-          other.
-        </p>
-        {method === "onchain" ? (
-          <>
-            <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
-              The wallet authorizes <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
-              the Manifest registry <Address value={registryId} kind="contract" label="registry contract" />
-            </p>
-            {passkey && (
-              <div className="flex flex-col gap-2">
-                <p className="text-pretty text-muted-foreground">
-                  Your passkey signs the SHA-256 hash of that authorization: the 32 bytes Stellar hands the
-                  wallet&apos;s contract to check{payloadHex ? ":" : "."}
-                </p>
-                {payloadHex && (
-                  <code className="block rounded-md bg-muted p-3 font-mono text-xs break-all">{payloadHex}</code>
-                )}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground">The wallet signs this text (SEP-53):</p>
-            <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
-              {issued.message}
-            </pre>
-          </div>
-        )}
-      </div>
-    </details>
+    <Disclosure title="What the wallet signs">
+      <dl className="flex flex-col gap-2">
+        <Detail term="Exchange">
+          <span className="font-mono">{challenge.exchange}</span>
+        </Detail>
+        <Detail term="Transfer ID">
+          <span className="font-mono break-all">{challenge.transfer_id}</span>
+        </Detail>
+        <Detail term="Wallet">
+          <span className="font-mono break-all">{challenge.owner}</span>
+        </Detail>
+        <Detail term="Amount">
+          <span className="font-mono">
+            {challenge.amount} {challenge.asset}
+          </span>
+        </Detail>
+        <Detail term="Expires">{expires}</Detail>
+        <Detail term="Nonce">
+          <span className="font-mono break-all">{issued.nonce}</span>
+        </Detail>
+      </dl>
+      <p className="text-pretty text-muted-foreground">
+        The nonce is the SHA-256 hash of these fields as canonical JSON, so a signature fits this withdrawal and no
+        other.
+      </p>
+      {method === "onchain" ? (
+        <>
+          <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
+            The wallet authorizes <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
+            the Manifest registry <Address value={registryId} kind="contract" label="registry contract" />
+          </p>
+          {passkey && (
+            <div className="flex flex-col gap-2">
+              <p className="text-pretty text-muted-foreground">
+                Your passkey signs the SHA-256 hash of that authorization: the 32 bytes Stellar hands the
+                wallet&apos;s contract to check{payloadHex ? ":" : "."}
+              </p>
+              {payloadHex && (
+                <code className="block rounded-md bg-muted p-3 font-mono text-xs break-all">{payloadHex}</code>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-muted-foreground">The wallet signs this text (SEP-53):</p>
+          <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+            {issued.message}
+          </pre>
+        </div>
+      )}
+    </Disclosure>
   );
 }

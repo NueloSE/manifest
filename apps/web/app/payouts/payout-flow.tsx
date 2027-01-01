@@ -8,7 +8,7 @@
 // Everything here talks to Stellar directly: this app's server only serves
 // the page.
 
-import { Check, ChevronRight, Copy, Wallet, WandSparkles } from "lucide-react";
+import { Check, Copy, Wallet, WandSparkles } from "lucide-react";
 import { rpc, StrKey } from "@stellar/stellar-sdk";
 import {
   AccountMissingError,
@@ -35,8 +35,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEv
 import { Address } from "@/components/address";
 import { Alert } from "@/components/alert";
 import { Button, focusRing } from "@/components/button";
-import { CARD } from "@/components/card";
+import { CARD, SECTION_TITLE } from "@/components/card";
+import { Disclosure } from "@/components/disclosure";
 import { Fact, Facts } from "@/components/facts";
+import { RadioCard } from "@/components/radio-card";
 import { TxRef } from "@/components/tx-link";
 import { formatAssetAmount, formatDateTime, truncateMiddle } from "@/lib/format";
 import { looksLikeSecretKey } from "@/lib/stellar";
@@ -50,6 +52,7 @@ import {
   throwawaySignTransaction,
   throwawaySupported,
 } from "@/lib/throwaway";
+import { useBrowserValue } from "@/lib/use-browser-value";
 import { connectWallet, errorText, isUserRejection, walletSignMessage, walletSignTransaction } from "@/lib/wallet";
 
 /** The request and signature in the page's link, read on the server. */
@@ -142,7 +145,7 @@ export function PayoutFlow({
 
   // Facts only the browser knows; the server renders none.
   const throwaways = useSyncExternalStore(subscribeToThrowaways, throwawayAddresses, () => noThrowaways);
-  const origin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => "");
+  const origin = useBrowserValue(() => window.location.origin, "");
 
   // When the element with focus goes away, focus moves to what replaced it.
   const focusNext = useRef<"request" | "form" | "proof" | "result" | "earlier" | "payment" | null>(null);
@@ -521,7 +524,7 @@ export function PayoutFlow({
       {request === null ? (
         <section aria-labelledby="form-heading" className={CARD}>
           <div className="flex flex-col gap-1">
-            <h2 id="form-heading" ref={formHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
+            <h2 id="form-heading" ref={formHeading} tabIndex={-1} className={`${SECTION_TITLE} outline-hidden`}>
               Ask for proof before you pay
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">
@@ -634,7 +637,7 @@ export function PayoutFlow({
         <>
           <section aria-labelledby="request-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="request-heading" ref={requestHeading} tabIndex={-1} className="font-display text-2xl leading-tight text-balance outline-hidden">
+              <h2 id="request-heading" ref={requestHeading} tabIndex={-1} className={`${SECTION_TITLE} outline-hidden`}>
                 Payout of {formatAssetAmount(request.amount, "XLM")}
               </h2>
               <p className="text-sm text-muted-foreground">
@@ -661,7 +664,7 @@ export function PayoutFlow({
 
           <section aria-labelledby="payee-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="payee-heading" className="font-display text-2xl leading-tight text-balance">
+              <h2 id="payee-heading" className={SECTION_TITLE}>
                 1. The payee proves the wallet is theirs
               </h2>
               <p className="text-sm text-pretty text-muted-foreground">
@@ -758,7 +761,7 @@ export function PayoutFlow({
 
           <section aria-labelledby="payer-heading" className={CARD}>
             <div className="flex flex-col gap-1">
-              <h2 id="payer-heading" className="font-display text-2xl leading-tight text-balance">
+              <h2 id="payer-heading" className={SECTION_TITLE}>
                 2. The payer checks, then pays
               </h2>
               <p className="text-sm text-pretty text-muted-foreground">
@@ -910,10 +913,6 @@ function ownerError(value: string): string | undefined {
 /** UTC, so the server and the browser render the same text. */
 function expiresText(request: OwnershipChallenge): string {
   return formatDateTime(new Date(request.expires_at * 1000).toISOString());
-}
-
-function subscribeToNothing(): () => void {
-  return () => {};
 }
 
 function progressText(step: Step): string {
@@ -1154,64 +1153,22 @@ function LinkBox({ id, label, help, value }: { id: string; label: string; help?:
 /** The request's six fields, its nonce and what the payee signs, for anyone who wants to check. */
 function RequestDetails({ request, registryId }: { request: OwnershipChallenge; registryId: string }) {
   return (
-    <details className="group rounded-md border border-border bg-background/60">
-      <summary
-        className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden ${focusRing}`}
-      >
-        <ChevronRight
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out-quart group-open:rotate-90 motion-reduce:transition-none"
-        />
-        What the payee signs
-      </summary>
-      <div className="flex flex-col gap-3 border-t border-dashed border-border px-4 py-4 text-sm">
-        <p className="text-pretty text-muted-foreground">
-          The request is a Manifest ownership challenge, with the payer&apos;s ID where an exchange&apos;s would be and
-          the payout ID as its transfer ID. Its nonce is the SHA-256 hash of the six fields as canonical JSON:
-        </p>
-        <code className="block rounded-md bg-muted p-3 font-mono text-xs break-all">
-          {bytesToHex(challengeNonce(request))}
-        </code>
-        <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
-          On Stellar, the wallet calls <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
-          the registry <Address value={registryId} kind="contract" label="registry contract" />
-        </p>
-        <p className="text-muted-foreground">As a message, the wallet signs this text (SEP-53):</p>
-        <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
-          {challengeMessage(request)}
-        </pre>
-      </div>
-    </details>
-  );
-}
-
-/** A radio button with a title and a description, as a card that is all clickable. */
-function RadioCard({
-  name,
-  checked,
-  onChange,
-  title,
-  children,
-}: {
-  name: string;
-  checked: boolean;
-  onChange: () => void;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <label className="flex cursor-pointer gap-3 rounded-md border border-input bg-card p-4 transition-colors duration-150 ease-out-quart motion-reduce:transition-none hover:bg-muted/60 has-checked:border-accent has-checked:bg-accent/5 has-checked:ring-1 has-checked:ring-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-background has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:bg-card">
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        onChange={onChange}
-        className="mt-0.5 size-4 shrink-0 accent-accent focus-visible:outline-hidden"
-      />
-      <span className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-sm text-pretty text-muted-foreground">{children}</span>
-      </span>
-    </label>
+    <Disclosure title="What the payee signs">
+      <p className="text-pretty text-muted-foreground">
+        The request is a Manifest ownership challenge, with the payer&apos;s ID where an exchange&apos;s would be and
+        the payout ID as its transfer ID. Its nonce is the SHA-256 hash of the six fields as canonical JSON:
+      </p>
+      <code className="block rounded-md bg-muted p-3 font-mono text-xs break-all">
+        {bytesToHex(challengeNonce(request))}
+      </code>
+      <p className="flex flex-wrap items-center gap-x-1 text-pretty text-muted-foreground">
+        On Stellar, the wallet calls <code className="font-mono text-foreground">prove_control(wallet, nonce)</code> on
+        the registry <Address value={registryId} kind="contract" label="registry contract" />
+      </p>
+      <p className="text-muted-foreground">As a message, the wallet signs this text (SEP-53):</p>
+      <pre className="overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+        {challengeMessage(request)}
+      </pre>
+    </Disclosure>
   );
 }
